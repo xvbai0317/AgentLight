@@ -20,13 +20,13 @@ using Application=System.Windows.Application;
 
 [assembly: AssemblyTitle("任务灯")]
 [assembly: AssemblyProduct("任务灯 · TaskLight")]
-[assembly: AssemblyVersion("1.4.2.0")]
+[assembly: AssemblyVersion("1.4.3.0")]
 
 namespace TaskLight {
 class Options {
     internal string TestFile=null;
     public double Left=-10000,Top=-10000;
-    public bool Mini=false,Private=false,Buttons=true,HideFull=true,Hotkey=false;
+    public bool Mini=false,Private=false,Buttons=true,HideFull=true,Hotkey=false,Pinned=false;
     public string[] Disabled=new string[0],Added=new string[0],Ignored=new string[0];
     public bool Discover=true;
     public long QuietUntil;
@@ -90,7 +90,7 @@ class Program {
         snap.Items.Add(new Item("DSH","2"){State=Stage.Done,At=now.AddMinutes(-4),Title="整理本周会议摘要",PendingResult=true});
         snap.Items.Add(new Item("Codex","3"){State=Stage.Running,At=now.AddSeconds(-15),Title="修复导出文件的中文编码"});
         snap.Items.Add(new Item("WorkBuddy","4"){State=Stage.Done,At=now.AddMinutes(-7),Title="核对采购清单与报价单"});
-        var b=new Board{MaxList=390};b.Unseen.Add("DSH/2");
+        var b=new Board{MaxList=390,Pinned=true};b.Unseen.Add("DSH/2");
         var card=b.Create(snap);
         var bg=new Grid{Background=new LinearGradientBrush(V.B("#354756").Color,V.B("#17222E").Color,55)};
         var pill=V.Pill(snap,true,false,true,false,false);pill.Width=192;pill.HorizontalAlignment=HorizontalAlignment.Right;
@@ -121,7 +121,7 @@ partial class Host {
     Snapshot data=new Snapshot();
     IntPtr hwnd;
     ContextMenu menu;
-    bool hidden,full,hot,scanning,first=true,disposed,drag,resetSources;
+    bool hidden,full,hot,scanning,first=true,disposed,drag,resetSources,resumePanel;
     DateTime toastEnd,nextScan=DateTime.MinValue,nextAge=DateTime.MinValue,overrideUntil=DateTime.MinValue;
     Point down;double dragLeft,dragTop;
     int enabledGeneration=0;
@@ -149,7 +149,9 @@ partial class Host {
         reader=new Reader(opts.Disabled,opts.Added);
         pill=Surface(PillWidth,"任务灯");panel=Surface(376,"任务灯 · 任务动态");alert=Surface(316,"任务灯 · 提醒");
         panel.KeyDown+=(s,e)=>{if(e.Key==Key.Escape){if(managing)BackToTasks();else Close();}};
-        panel.Deactivated+=(s,e)=>{app.Dispatcher.BeginInvoke(new Action(()=>{if(!MenuVisible && !panel.IsActive && !pill.IsActive)Close();}));};
+        panel.Deactivated+=(s,e)=>app.Dispatcher.BeginInvoke(new Action(()=>{
+            if(!disposed && !opts.Pinned && !MenuVisible && !panel.IsActive && !pill.IsActive)Close();
+        }));
         pill.MouseRightButtonUp+=(s,e)=>Settings();
         pill.MouseLeftButtonDown+=(s,e)=>{
             down=pill.PointToScreen(e.GetPosition(pill));dragLeft=pill.Left;dragTop=pill.Top;drag=false;pill.CaptureMouse();
@@ -157,16 +159,19 @@ partial class Host {
         pill.MouseMove+=(s,e)=>{
             if(!pill.IsMouseCaptured||e.LeftButton!=MouseButtonState.Pressed)return;
             var p=pill.PointToScreen(e.GetPosition(pill));Vector delta=p-down;
-            if(!drag&&delta.Length>5){drag=true;Close();alert.Hide();}
-            if(drag){pill.Left=dragLeft+delta.X/Scale;pill.Top=dragTop+delta.Y/Scale;}
+            if(!drag&&delta.Length>5){drag=true;DismissTransientPanel();}
+            if(drag){
+                pill.Left=dragLeft+delta.X/Scale;pill.Top=dragTop+delta.Y/Scale;
+                if(Opened)Place(panel,false);
+            }
         };
         pill.MouseLeftButtonUp+=(s,e)=>{
             if(!pill.IsMouseCaptured)return;
             pill.ReleaseMouseCapture();
-            if(drag){Clamp(true);drag=false;}else Toggle();
+            if(drag){Clamp(true);drag=false;Refresh();}else Toggle();
         };
         board.Manage=Manage;board.Jump=Jump;board.More=RowMenu;board.ReadOne=row=>SetRead(row);board.Source=Connections;board.ToggleQuiet=ToggleQuiet;
-        board.Close=Close;board.Menu=()=>Settings();board.Acknowledge=ReadAll;
+        board.Close=Close;board.Menu=()=>Settings();board.Acknowledge=ReadAll;board.PinChanged=SetPinned;
         board.Select=id=>{board.Scroll=0;board.Filter=id;DrawPanel();};
         hwnd=new WindowInteropHelper(pill).EnsureHandle();
         HwndSource.FromHwnd(hwnd).AddHook(Message);
@@ -208,16 +213,35 @@ partial class Host {
         if(msg==0x7e || msg==0x2e0)app.Dispatcher.BeginInvoke(new Action(()=>{Clamp(false);Refresh();}));
         return IntPtr.Zero;
     }
+    void SetPinned(bool pinned){
+        opts.Pinned=board.Pinned=pinned;
+        opts.Save();
+    }
+    void DismissTransientPanel(){
+        if(!opts.Pinned)Close();
+        alert.Hide();
+    }
+    void SetFullScreen(bool value){
+        if(full==value || drag)return;
+        full=value;
+        if(full){
+            resumePanel=Opened && opts.Pinned;
+            if(resumePanel)panel.Hide();else Close();
+            alert.Hide();pill.Hide();
+        }else if(!hidden){
+            pill.Show();
+            if(resumePanel && opts.Pinned){
+                // ShowActivated is false. Returning from full screen must not steal focus.
+                DrawPanel();panel.Show();nextAge=DateTime.UtcNow.AddSeconds(25);
+            }
+            resumePanel=false;DrawPill();
+        }
+    }
     void Tick(){
         if(disposed)return;
         DateTime now=DateTime.UtcNow;
         if(alert.IsVisible && now>toastEnd)alert.Hide();
-        bool isFull=opts.HideFull && now>overrideUntil && Desktop.Full(hwnd);
-        if(isFull!=full && !drag){
-            full=isFull;
-            if(full){Close();alert.Hide();pill.Hide();}
-            else if(!hidden)pill.Show();
-        }
+        SetFullScreen(opts.HideFull && now>overrideUntil && Desktop.Full(hwnd));
         if(!Quiet && opts.QuietUntil!=0){opts.QuietUntil=0;opts.Save();Refresh();}
         if(Opened && now>nextAge && !MenuVisible){nextAge=now.AddSeconds(25);DrawPanel();}
         if(!first && now>=detectAfter && opts.Discover)Detect();
@@ -279,7 +303,7 @@ partial class Host {
         var a=WorkArea();double roomAbove=pill.Top-a.Top,roomBelow=a.Bottom-pill.Top-54;
         bool above=roomAbove>roomBelow;
         if(detailed){
-            board.Privacy=opts.Private;board.Quiet=Quiet;
+            board.Privacy=opts.Private;board.Quiet=Quiet;board.Pinned=opts.Pinned;
             double ver=Math.Max(roomAbove,roomBelow);
             board.Tools=Sources;board.NewCount=opts.Discover?PendingTools.Length:0;
             board.MaxList=Math.Min(389,Math.Max(130,(ver<430?a.Height:ver)-222-(Sources.Length>4?36:0)-(board.NewCount>0?43:0)));
@@ -304,7 +328,7 @@ partial class Host {
         alert.Content=view;Place(alert,false);toastEnd=DateTime.UtcNow.AddSeconds(5);alert.Show();
     }
     public void Reveal(){
-        managing=false;invitePending=false;
+        managing=false;invitePending=false;resumePanel=false;
         hidden=false;full=false;overrideUntil=DateTime.UtcNow.AddSeconds(3);
         if(!pill.IsVisible)pill.Show();
         Clamp(false);alert.Hide();
@@ -312,7 +336,7 @@ partial class Host {
         DrawPanel();panel.Show();panel.Activate();panel.Focus();DrawPill();nextAge=DateTime.UtcNow.AddSeconds(25);
     }
     void Toggle(){if(Opened)Close();else Reveal();}
-    void Close(){managing=false;if(panel!=null && panel.IsVisible)panel.Hide();if(tray!=null && !disposed)DrawPill();}
+    void Close(){resumePanel=false;managing=false;if(panel!=null && panel.IsVisible)panel.Hide();if(tray!=null && !disposed)DrawPill();}
     void ToggleQuiet(){opts.QuietUntil=Quiet?0:DateTime.UtcNow.AddMinutes(30).Ticks;opts.Save();alert.Hide();Refresh();}
     int jumpNumber;
     readonly LocalViews localViews=new LocalViews();
@@ -366,7 +390,7 @@ partial class Host {
     }
     async void Launch(Item row,AppWindow w){
         int token=++jumpNumber;
-        Close();alert.Hide();
+        DismissTransientPanel();
         if(!Desktop.Show(w.Hwnd)){ShowAlert("无法切换到 "+w.App,"请在任务栏选择原窗口","wait",V.Gold);return;}
         if(row==null)return;
         if(row.App=="DSH" && row.Id.StartsWith("session-")){
@@ -388,7 +412,7 @@ partial class Host {
     async void OpenConversation(Item x){
         int token=++jumpNumber;
         var started=DateTime.UtcNow;
-        Close();alert.Hide();
+        DismissTransientPanel();
         if(!Navigation.OpenLink(x)){
             ShowAlert("无法打开 "+x.App+" 对话","右键任务可选择窗口或复制标题","wait",V.Gold);return;
         }

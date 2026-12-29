@@ -5,6 +5,9 @@ using System.Diagnostics;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Input;
 using System.Windows.Media;
 namespace TaskLight {
@@ -46,12 +49,59 @@ partial class Host {
         for(int i=0;i<12;i++)s.Items.Add(new Item(Util.Names[i%4],i.ToString()){State=i==0?stage:Stage.Done,Title="示例 "+i,At=DateTime.UtcNow.AddSeconds(-i*25)});
         return s;
     }
+    static ToggleButton FindPin(DependencyObject root){
+        var toggle=root as ToggleButton;
+        if(toggle!=null && toggle.Name=="PinPanel")return toggle;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){
+            var pin=FindPin(VisualTreeHelper.GetChild(root,i));
+            if(pin!=null)return pin;
+        }
+        return null;
+    }
+    async System.Threading.Tasks.Task TestPin(Window other){
+        Reveal();panel.UpdateLayout();
+        await System.Threading.Tasks.Task.Delay(100);
+        var pin=FindPin(panel);
+        Verify(pin!=null && pin.IsChecked==false && pin.ActualWidth>=28 && !opts.Pinned,"pin visible and initially off");
+        ((IToggleProvider)new ToggleButtonAutomationPeer(pin)).Toggle();
+        Verify(opts.Pinned && pin.IsChecked==true && Opened,"pin button switches on");
+        var saved=Util.Json().Deserialize<Options>(File.ReadAllText(opts.TestFile));
+        Verify(saved.Pinned && saved.Added.Length==opts.Added.Length,"pin stored with existing settings");
+        board.Select(2);
+        other.Activate();
+        await System.Threading.Tasks.Task.Delay(180);
+        Verify(other.IsActive && !panel.IsActive && Opened && panel.Topmost,"pinned panel stays on screen after switching windows");
+        Refresh();panel.UpdateLayout();
+        Verify(FindPin(panel).IsChecked==true && board.Filter==2 && other.IsActive,"refresh keeps pin, filter and external focus");
+        SetFullScreen(true);
+        Verify(!pill.IsVisible && !Opened && resumePanel,"full screen temporarily hides pin");
+        SetFullScreen(false);panel.UpdateLayout();
+        await System.Threading.Tasks.Task.Delay(150);
+        Verify(Opened && pill.IsVisible && other.IsActive && board.Filter==2,"pinned view returns without taking focus");
+        Reveal();panel.UpdateLayout();DismissTransientPanel();
+        Verify(Opened,"navigation and repositioning preserve pin");
+        managing=true;DrawPanel();panel.UpdateLayout();
+        Verify(FindPin(panel).IsChecked==true,"tool manager shares pin state");
+        BackToTasks();board.Close();
+        Verify(!Opened && opts.Pinned,"explicit close works while pinned");
+        SetFullScreen(true);SetFullScreen(false);
+        Verify(!Opened,"full screen exit respects manual collapse");
+        Toggle();panel.UpdateLayout();
+        pin=FindPin(panel);
+        Verify(pin.IsChecked==true && Opened,"manual reopen retains pin");
+        ((IToggleProvider)new ToggleButtonAutomationPeer(pin)).Toggle();
+        Verify(!opts.Pinned && Opened && !Util.Json().Deserialize<Options>(File.ReadAllText(opts.TestFile)).Pinned,"unpin restores transient mode");
+        other.Activate();
+        await System.Threading.Tasks.Task.Delay(180);
+        Verify(other.IsActive && !Opened,"unpin restores outside-click dismissal");
+    }
     async System.Threading.Tasks.Task RunForegroundTest(){
         Close();alert.Hide();
         var demo=new Window{Width=330,Height=106,Title="无关页面 - DeepSeek Harness",
             Content=new TextBlock{Text="任务灯测试窗口 · 验证从原应用直接查看",Margin=new Thickness(12)}};
         try{
             demo.Show();demo.Activate();
+            await TestPin(demo);
             var w=new AppWindow{App="DSH",Pid=Process.GetCurrentProcess().Id,Hwnd=new System.Windows.Interop.WindowInteropHelper(demo).Handle};
             var a=new Item("DSH","demo-first"){Title="示例甲",State=Stage.Done,At=DateTime.UtcNow,NativeUnread=true};
             var b=new Item("DSH","demo-second"){Title="示例乙",State=Stage.Done,At=DateTime.UtcNow,NativeUnread=true};

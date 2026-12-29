@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Shapes;
 using System.Windows.Media.Effects;
 using Path=System.Windows.Shapes.Path;
@@ -53,6 +54,7 @@ static class V {
             case "down":d="M5,9 L12,16 19,9";break;
             case "go":d="M6,18 L18,6 M6,6 H18 V18";break;
             case "close":d="M6,6 L18,18 M18,6 L6,18";break;
+            case "pin":d="M6,3 H18 M8,3 V9 Q8,10 6,11.5 Q4.5,12.5 4.5,15 H19.5 Q19.5,12.5 18,11.5 Q16,10 16,9 V3 M12,15 V22";break;
             case "more":d="M4,12 L4.1,12 M12,12 L12.1,12 M20,12 L20.1,12";thickness=3.6;break;
             case "bell":d="M4,17 Q6,14 6,10 V9 A6,6 0 0 1 18,9 V10 Q18,14 20,17 Z M10,20 Q12,22 14,20";break;
             case "silent":d="M3,3 L21,21 M6,6 Q5,9 6,11 Q6,14 4,17 H17 M10,20 Q12,22 14,20 M10,3 A6,6 0 0 1 18,9 V11 L19,13";break;
@@ -87,6 +89,31 @@ static class V {
     public static Border Button(string icon,string tip,Action action,bool active=false){
         var b=Box(Glyph(icon,active?Gold:Muted,17),active?"#3F3426":"Transparent",9);b.Width=30;b.Height=30;
         return Click(b,action,tip);
+    }
+    public static ToggleButton PinButton(bool pinned,Action<bool> changed){
+        var button=new ToggleButton{
+            Name="PinPanel",Width=30,Height=30,Cursor=Cursors.Hand,IsChecked=pinned,
+            Template=new ControlTemplate(typeof(ToggleButton)){VisualTree=new FrameworkElementFactory(typeof(ContentPresenter))}
+        };
+        System.Windows.Automation.AutomationProperties.SetName(button,"固定面板");
+        ToolTipService.SetInitialShowDelay(button,300);
+        var face=Box(null,"Transparent",9);face.Width=face.Height=30;
+        button.Content=face;
+        Action paint=()=>{
+            bool on=button.IsChecked==true;
+            var icon=Glyph("pin",on?Mint:Muted,18);
+            icon.HorizontalAlignment=HorizontalAlignment.Center;
+            if(!on){icon.RenderTransformOrigin=new Point(.5,.5);icon.RenderTransform=new RotateTransform(35);}
+            face.Child=icon;
+            face.Background=B(on?(button.IsMouseOver?"#25534F":"#193F3D"):(button.IsMouseOver?"#273441":"Transparent"));
+            button.ToolTip=on?"取消固定，点击其他窗口时自动收起":"固定面板，点击其他窗口时保持显示";
+        };
+        paint();
+        button.MouseEnter+=(s,e)=>paint();
+        button.MouseLeave+=(s,e)=>paint();
+        RoutedEventHandler toggle=(s,e)=>{paint();if(changed!=null)changed(button.IsChecked==true);};
+        button.Checked+=toggle;button.Unchecked+=toggle;
+        return button;
     }
     public static Border Shell(UIElement child,int radius,string edge=Edge){
         var b=Box(child,Base,radius);
@@ -163,7 +190,8 @@ static class V {
 class Board {
     public int Filter=-1;
     public double Scroll=0,MaxList=362;
-    public bool Privacy,Quiet;
+    public bool Privacy,Quiet,Pinned;
+    public Action<bool> PinChanged;
     public HashSet<string> Unseen=new HashSet<string>();
     public Action Close,ToggleQuiet,Menu,Acknowledge,Manage;
     public int NewCount=0;
@@ -173,7 +201,7 @@ class Board {
     public Action<string> Source;
     public ScrollViewer View;
     public Border Create(Snapshot s){
-        var tools=V.H(V.Button(Quiet?"silent":"bell",Quiet?"恢复提醒":"安静 30 分钟",ToggleQuiet,Quiet),
+        var tools=V.H(V.PinButton(Pinned,PinChanged),V.Button(Quiet?"silent":"bell",Quiet?"恢复提醒":"安静 30 分钟",ToggleQuiet,Quiet).Margin(2),
             V.Button("more","设置与接入状态",Menu).Margin(2),V.Button("close","收起面板  Esc",Close).Margin(2));
         var hdr=V.Split(V.Brand(30).Margin(0,0,10),V.H(V.Text("任务灯",17,V.Ink,true)),tools).Margin(3,0,0,14);
         var tabs=new Grid();int[] ns=V.Counts(s);

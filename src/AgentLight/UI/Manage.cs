@@ -98,7 +98,8 @@ partial class Host {
     }
     Border Manager(double maxRows=0){
         var pending=PendingTools;
-        var title=V.Split(V.Brand(29).Margin(0,0,9),V.Text("管理工具",16,V.Ink,true),SmallAction("返回任务",BackToTasks));
+        var title=V.Split(V.Brand(29).Margin(0,0,9),V.Text("管理工具",16,V.Ink,true),
+            V.H(V.PinButton(opts.Pinned,SetPinned).Margin(0,0,7),SmallAction("返回任务",BackToTasks)));
         var header=V.Split(null,V.Text("添加后才读取该工具的本地会话状态",11.6,V.Muted),
             V.Click(V.Box(V.Text("重新检测",11.8,V.Mint),"Transparent",6,5,4),()=>Detect(true),"仅检测已支持的工具")).Margin(0,9,0,6);
         var list=V.Col();

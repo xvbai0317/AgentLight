@@ -33,6 +33,7 @@ if ($Adapters) {
     $options += '/define:FIXTURES', '/target:exe', '/main:TaskLight.AdapterChecks', "/out:$output\AdapterChecks.exe"
     $sources += Join-Path $testRoot 'Adapters.cs'
 } elseif ($Smoke) {
+    $options += "/reference:$net\WPF\UIAutomationProvider.dll"
     $options += '/target:exe', '/main:TaskLight.Host', "/win32icon:$icon", "/out:$output\Smoke.exe"
     $sources += Join-Path $testRoot 'Smoke.cs'
 } elseif ($Check) {
