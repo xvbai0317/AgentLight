@@ -30,7 +30,7 @@ partial class Host {
         Host h=new Host(a);
         a.Startup+=async (s,e)=>{
             try{
-                h.opts=new Options{Buttons=false,Hotkey=false,HideFull=false,Private=true,TestFile=Path.Combine(Environment.CurrentDirectory,"work","test-events","preferences.json")};
+                h.opts=new Options{Buttons=false,Hotkey=false,HideFull=false,Private=true,TestFile=Path.Combine(TestFolder,"preferences.json")};
                 h.results=new ResultBook(null);
                 h.Start();h.clock.Stop();h.enabledGeneration++;
                 h.RunTest();
@@ -74,8 +74,9 @@ partial class Host {
             Verify(!checkingView && a.PendingResult,"brief pass through another chat does not consume it");
         }finally{demo.Close();}
     }
+    static readonly string TestFolder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"test-events");
     void RunTest(){
-        var folder=Path.Combine(Environment.CurrentDirectory,"work","test-events");
+        var folder=TestFolder;
         Func<string,int> report=state=>Extra.Report(new[]{"--report","Agent demo","task_01",state,"单元测试"},folder);
         Verify(report("running")==0 && Extra.Read(folder).Single().State==Stage.Running,"custom running");
         Verify(report("waiting")==0 && Extra.Read(folder).Single().State==Stage.Waiting,"custom waiting");

@@ -1,12 +1,12 @@
-<p align="center"><img src="docs/mark.png" width="64" alt="AgentLight 标志"></p>
+<p align="center"><img src="docs/images/mark.png" width="64" alt="AgentLight 标志"></p>
 <h1 align="center">AgentLight · 任务灯</h1>
 <p align="center">多智能体任务监控与决策提醒 · Windows x64 · v1.4.2</p>
 
 同时让几个 AI 助手工作时，桌面浮条会显示有多少任务在等你决定、多少还在执行、多少已经完成但尚未查看。点击数字就能筛选任务，打开原应用处理。任务灯不会替你批准操作。
 
 <p align="center">
-  <img src="docs/preview.png" width="370" alt="任务灯浮条和任务列表，展示待决定、执行中和完成未读的示例">
-  <img src="docs/tools.png" width="304" alt="管理工具面板，可分别添加刚发现的工具">
+  <img src="docs/images/preview.png" width="370" alt="任务灯浮条和任务列表，展示待决定、执行中和完成未读的示例">
+  <img src="docs/images/tools.png" width="304" alt="管理工具面板，可分别添加刚发现的工具">
 </p>
 
 ## 开始使用
@@ -21,6 +21,8 @@
 首次启动后，浮条默认在主屏幕右下角。可以拖动到合适的位置，右键设置静音、隐私模式、全屏隐藏或登录时启动。再次运行程序会唤出已有面板。
 
 如需在另一台电脑使用，把 `bin` 中的 `TaskLight.exe`、`libzstd.dll` 和 `Zstd-LICENSE.txt` 一起复制过去。项目名为 AgentLight，桌面和托盘中显示为“任务灯”。
+
+使用 Visual Studio 开发时，打开 [AgentLight.sln](AgentLight.sln)，选择 x64 配置。环境要求和测试命令见[开发指南](docs/DEVELOPMENT.md)。
 
 ## 支持的工具
 
@@ -45,4 +47,22 @@
 
 任务灯读取已接入工具的本地记录和可访问的窗口控件，不截屏，不上传对话内容。设置和已读标记保存在 `%LOCALAPPDATA%\TaskLight`。自定义上报的标题会以明文保存在本地，请避免在标题中放入敏感信息。
 
-[使用说明与自定义接入](使用说明.txt) · [构建、测试与源码说明](DEVELOPMENT.md) · [Zstandard 运行库许可](Zstd-LICENSE.txt)
+## 项目结构
+
+```text
+AgentLight/
+├── src/AgentLight/       桌面应用和工程文件
+│   ├── Core/             任务模型、数据读取、已读记录
+│   ├── Monitoring/       工具发现、事件解析、任务状态汇总
+│   ├── Windows/          窗口检测、会话跳转、前台已读同步
+│   ├── UI/               浮条、任务面板、工具管理
+│   ├── Diagnostics/      内置检查
+│   └── Resources/        应用图标
+├── tests/                适配测试、桌面测试、模拟数据生成器
+├── docs/                 使用说明、开发指南和示例图
+├── third_party/zstd/     x64 运行库和许可
+├── AgentLight.sln        Visual Studio 入口
+└── build.ps1             PowerShell 构建入口
+```
+
+[使用说明与自定义接入](docs/使用说明.txt) · [构建、测试与源码说明](docs/DEVELOPMENT.md) · [Zstandard 运行库许可](third_party/zstd/Zstd-LICENSE.txt)

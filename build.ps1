@@ -1,22 +1,51 @@
-param([string]$Destination = "$PSScriptRoot\bin", [switch]$Check, [switch]$Smoke, [switch]$Adapters)
-$ErrorActionPreference='Stop'
-$net=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
-New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-$refs=@('WindowsBase','PresentationFramework','PresentationCore','UIAutomationClient','UIAutomationTypes') | ForEach-Object {"/reference:$net\WPF\$_.dll"}
-$opts=@('/nologo','/codepage:65001','/platform:x64','/optimize+','/reference:System.Management.dll','/reference:System.Web.Extensions.dll','/reference:System.Xaml.dll','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll')+$refs
-if($Adapters){
- $opts+='/define:FIXTURES','/target:exe','/main:TaskLight.AdapterChecks',"/out:$Destination\AdapterChecks.exe"
- $sources=@((Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs').FullName) + @("$PSScriptRoot\tests\Adapters.cs")
-}elseif($Smoke){
- $opts+='/target:exe','/main:TaskLight.Host',"/win32icon:$PSScriptRoot\icon.ico","/out:$Destination\Smoke.exe"
- $sources=@((Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs').FullName) + @("$PSScriptRoot\tests\Smoke.cs")
-}elseif($Check){
- $opts+='/define:CHECKS','/target:exe',"/out:$Destination\Check.exe"
- $sources=@('Core.cs','Sources.cs','Desktop.cs','Extra.cs','TraeInstances.cs','Navigation.cs','ReadState.cs','Checks.cs','Agents.cs','AgentSources.cs','DshVisits.cs','LocalViews.cs') | ForEach-Object {Join-Path $PSScriptRoot $_}
-}else{
- $opts+='/target:winexe',"/win32icon:$PSScriptRoot\icon.ico","/out:$Destination\TaskLight.exe"
- $sources=(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs').FullName
+[CmdletBinding(DefaultParameterSetName = 'App')]
+param(
+    [string]$Destination = "$PSScriptRoot\bin",
+    [Parameter(ParameterSetName = 'Check')][switch]$Check,
+    [Parameter(ParameterSetName = 'Smoke')][switch]$Smoke,
+    [Parameter(ParameterSetName = 'Adapters')][switch]$Adapters
+)
+
+$ErrorActionPreference = 'Stop'
+$net = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
+$sourceRoot = Join-Path $PSScriptRoot 'src\AgentLight'
+$testRoot = Join-Path $PSScriptRoot 'tests'
+$output = (New-Item -ItemType Directory -Path $Destination -Force).FullName
+
+# Keep the project file as the single manifest for both Visual Studio and csc.
+# This build path works on a machine with the framework but no developer pack.
+[xml]$project = Get-Content -LiteralPath "$sourceRoot\AgentLight.csproj" -Raw -Encoding UTF8
+$ns = New-Object System.Xml.XmlNamespaceManager -ArgumentList $project.NameTable
+$ns.AddNamespace('ms', $project.DocumentElement.NamespaceURI)
+$sources = @($project.SelectNodes('//ms:ItemGroup/ms:Compile', $ns) | ForEach-Object {
+    Join-Path $sourceRoot $_.Include
+})
+$references = foreach ($entry in $project.SelectNodes('//ms:ItemGroup/ms:Reference', $ns)) {
+    $assembly = "$($entry.Include).dll"
+    $wpfAssembly = Join-Path $net "WPF\$assembly"
+    if (Test-Path -LiteralPath $wpfAssembly) { $assembly = $wpfAssembly }
+    "/reference:$assembly"
 }
-& "$net\csc.exe" @opts @sources
-if($LASTEXITCODE -ne 0){throw 'Compilation failed'}
-if(Test-Path "$PSScriptRoot\libzstd.dll"){Copy-Item "$PSScriptRoot\libzstd.dll","$PSScriptRoot\Zstd-LICENSE.txt" -Destination $Destination -Force}
+
+$icon = Join-Path $sourceRoot $project.SelectSingleNode('//ms:ApplicationIcon', $ns).InnerText
+$options = @('/nologo', '/codepage:65001', '/platform:x64', '/optimize+')
+if ($Adapters) {
+    $options += '/define:FIXTURES', '/target:exe', '/main:TaskLight.AdapterChecks', "/out:$output\AdapterChecks.exe"
+    $sources += Join-Path $testRoot 'Adapters.cs'
+} elseif ($Smoke) {
+    $options += '/target:exe', '/main:TaskLight.Host', "/win32icon:$icon", "/out:$output\Smoke.exe"
+    $sources += Join-Path $testRoot 'Smoke.cs'
+} elseif ($Check) {
+    $options += '/define:CHECKS', '/target:exe', '/main:TaskLight.Checks', "/out:$output\Check.exe"
+} else {
+    $options += '/target:winexe', "/win32icon:$icon", "/out:$output\TaskLight.exe"
+}
+
+& "$net\csc.exe" @options @references @sources
+if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
+
+foreach ($item in $project.SelectNodes('//ms:ItemGroup/ms:Content', $ns)) {
+    if ($item.CopyToOutputDirectory -eq 'PreserveNewest') {
+        Copy-Item -LiteralPath (Join-Path $sourceRoot $item.Include) -Destination $output -Force
+    }
+}
