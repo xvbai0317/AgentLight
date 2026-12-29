@@ -1,0 +1,205 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Diagnostics;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+namespace TaskLight {
+partial class Host {
+    StringBuilder log=new StringBuilder();
+    void Verify(bool ok,string name){
+        if(!ok)throw new Exception(name);
+        log.AppendLine("PASS "+name);
+    }
+    public static int outcome;
+    static Border FindMark(DependencyObject parent){
+        var b=parent as Border;
+        if(b!=null && b.Name=="MarkRead")return b;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){
+            var mark=FindMark(VisualTreeHelper.GetChild(parent,i));
+            if(mark!=null)return mark;
+        }
+        return null;
+    }
+    [STAThread] static int Main(){
+        Desktop.SetProcessDPIAware();
+        var a=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        Host h=new Host(a);
+        a.Startup+=async (s,e)=>{
+            try{
+                h.opts=new Options{Buttons=false,Hotkey=false,HideFull=false,Private=true,TestFile=Path.Combine(Environment.CurrentDirectory,"work","test-events","preferences.json")};
+                h.results=new ResultBook(null);
+                h.Start();h.clock.Stop();h.enabledGeneration++;
+                h.RunTest();
+                await h.RunForegroundTest();
+            }catch(Exception ex){outcome=2;h.log.AppendLine(ex.ToString());}
+            finally{h.Dispose();a.Shutdown();}
+        };
+        a.Run();
+        Console.WriteLine(h.log.ToString());return outcome;
+    }
+    static Snapshot Fake(Stage stage){
+        var s=new Snapshot();foreach(string a in Util.Names)s.Notices[a]="正常";
+        for(int i=0;i<12;i++)s.Items.Add(new Item(Util.Names[i%4],i.ToString()){State=i==0?stage:Stage.Done,Title="示例 "+i,At=DateTime.UtcNow.AddSeconds(-i*25)});
+        return s;
+    }
+    async System.Threading.Tasks.Task RunForegroundTest(){
+        Close();alert.Hide();
+        var demo=new Window{Width=330,Height=106,Title="无关页面 - DeepSeek Harness",
+            Content=new TextBlock{Text="任务灯测试窗口 · 验证从原应用直接查看",Margin=new Thickness(12)}};
+        try{
+            demo.Show();demo.Activate();
+            var w=new AppWindow{App="DSH",Pid=Process.GetCurrentProcess().Id,Hwnd=new System.Windows.Interop.WindowInteropHelper(demo).Handle};
+            var a=new Item("DSH","demo-first"){Title="示例甲",State=Stage.Done,At=DateTime.UtcNow,NativeUnread=true};
+            var b=new Item("DSH","demo-second"){Title="示例乙",State=Stage.Done,At=DateTime.UtcNow,NativeUnread=true};
+            var s=new Snapshot();s.Windows.Add(w);s.Items.Add(a);s.Items.Add(b);
+            Update(s);
+            await System.Threading.Tasks.Task.Delay(150);
+            Verify(Desktop.Focused(w) && !Opened,"foreground sample active without TaskLight panel");
+            WatchForeground(DateTime.UtcNow);
+            for(int i=0;i<30 && checkingView;i++)await System.Threading.Tasks.Task.Delay(100);
+            Verify(!checkingView && a.PendingResult && b.PendingResult,"unrelated foreground page leaves both unread");
+            demo.Title="示例乙 - DeepSeek Harness";checkAgain=DateTime.MinValue;
+            WatchForeground(DateTime.UtcNow);
+            for(int i=0;i<40 && checkingView;i++)await System.Threading.Tasks.Task.Delay(100);
+            Verify(!checkingView && a.PendingResult && !b.PendingResult && !Opened,"direct app view clears only the visible completed turn");
+            demo.Title="示例甲 - DeepSeek Harness";checkAgain=DateTime.MinValue;
+            WatchForeground(DateTime.UtcNow);
+            await System.Threading.Tasks.Task.Delay(100);
+            demo.Title="无关页面 - DeepSeek Harness";
+            for(int i=0;i<40 && checkingView;i++)await System.Threading.Tasks.Task.Delay(100);
+            Verify(!checkingView && a.PendingResult,"brief pass through another chat does not consume it");
+        }finally{demo.Close();}
+    }
+    void RunTest(){
+        var folder=Path.Combine(Environment.CurrentDirectory,"work","test-events");
+        Func<string,int> report=state=>Extra.Report(new[]{"--report","Agent demo","task_01",state,"单元测试"},folder);
+        Verify(report("running")==0 && Extra.Read(folder).Single().State==Stage.Running,"custom running");
+        Verify(report("waiting")==0 && Extra.Read(folder).Single().State==Stage.Waiting,"custom waiting");
+        Verify(report("done")==0 && Extra.Read(folder).Single().State==Stage.Done,"custom done");
+        Verify(report("clear")==0 && !Extra.Read(folder).Any(),"custom clear");
+        Verify(Extra.Report(new[]{"--report","agent","../other","done","x"},folder)==3,"invalid id");
+        pill.UpdateLayout();
+        Verify(pill.IsVisible && pill.Topmost && OnScreen() && pill.ActualHeight>46 && pill.ActualWidth>160,"floating and within screen");
+        log.AppendLine(pill.Left+" "+pill.Top+" "+pill.ActualWidth+" "+pill.ActualHeight);
+        Update(Fake(Stage.Running));Verify(!alert.IsVisible && board.Unseen.Count==0,"no old notifications");
+        Update(Fake(Stage.Waiting));Verify(alert.IsVisible && board.Unseen.Count==1 && !alert.IsActive,"non-activating decision alert");
+        alert.Hide();
+        Update(Fake(Stage.Waiting));Verify(!alert.IsVisible,"notification deduplication");
+        Reveal();panel.UpdateLayout();
+        Verify(Opened&&!alert.IsVisible && panel.ActualHeight>265 && panel.Top>=WorkArea().Top && panel.Left>=WorkArea().Left && panel.Top+panel.ActualHeight<=WorkArea().Bottom+2,"board bounds");
+        log.AppendLine(panel.Left+" "+panel.Top+" "+panel.ActualWidth+" "+panel.ActualHeight);
+        Verify(board.View.ScrollableHeight>0,"scrollable task list");
+        board.Select(0);panel.UpdateLayout();
+        Verify(((StackPanel)board.View.Content).Children.Count==1,"attention filter");
+        board.Select(-1);panel.UpdateLayout();
+        board.Acknowledge();Verify(board.Unseen.Count==0 && V.Counts(data)[0]==1,"read does not approve");
+        Close();Verify(!Opened && pill.IsVisible,"collapse");
+        Update(Fake(Stage.Running));Verify(!alert.IsVisible && V.Counts(data)[1]==1,"return to running");
+        Update(Fake(Stage.Done));Verify(alert.IsVisible && board.Unseen.Count==1,"completion notification");
+        var result=data.Items[0];
+        Verify(V.Counts(data)[2]==1 && V.Counts(data)[3]==11 && result.Label=="已完成 · 未读","split result counters");
+        Reveal();panel.UpdateLayout();
+        Verify(result.PendingResult && board.Unseen.Count==1,"opening panel does not mark read");
+        board.Select(2);panel.UpdateLayout();
+        Verify(((StackPanel)board.View.Content).Children.Count==1,"unread-only filter");
+        var markButton=FindMark(board.View);
+        Verify(markButton!=null && markButton.ActualWidth>55,"visible inline mark-read button");
+        var jump=board.Jump;bool navigated=false;board.Jump=row=>navigated=true;
+        markButton.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=Mouse.MouseDownEvent});
+        markButton.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,1,MouseButton.Left){RoutedEvent=Mouse.MouseUpEvent});
+        panel.UpdateLayout();board.Jump=jump;
+        Verify(Opened && !navigated && FindMark(board.View)==null,"inline read keeps panel open without launching");
+        Verify(V.Counts(data)[2]==0 && V.Counts(data)[3]==12 && board.Unseen.Count==0,"single result read");
+        SetRead(result,true);panel.UpdateLayout();
+        Verify(V.Counts(data)[2]==1 && board.Unseen.Count==1,"restore unread");
+        board.Select(3);panel.UpdateLayout();
+        Verify(((StackPanel)board.View.Content).Children.Count==11,"history excludes unread");
+        board.Acknowledge();panel.UpdateLayout();
+        Verify(((StackPanel)board.View.Content).Children.Count==12 && !result.PendingResult,"read-all updates history");
+        Close();
+        Update(Fake(Stage.Running));Update(Fake(Stage.Done));
+        Verify(V.Counts(data)[2]==1,"same conversation new result");
+        SetRead(result);
+        Verify(V.Counts(data)[2]==1,"old click cannot consume new result");
+        var pending=data.Items.First();var before=pending.At;
+        var next=Fake(Stage.Done);next.Items.First().At=before;next.Items.First().NativeUnread=false;
+        Update(next);Verify(V.Counts(data)[2]==0 && board.Unseen.Count==0,"external read clears badge");
+        var direct=Fake(Stage.Done);
+        direct.Items[0].NativeUnread=true;direct.Items[1].NativeUnread=true;
+        direct.Items[0].At=before.AddSeconds(4);
+        Update(direct);
+        var external=direct.Items[1].Copy();
+        Verify(!Opened && V.Counts(data)[2]==2,"two results pending with panel closed");
+        AcceptView(external);
+        Verify(!Opened && V.Counts(data)[2]==1 && direct.Items[0].PendingResult && !direct.Items[1].PendingResult,"local app visit acknowledges only one result with panel closed");
+        Update(direct);
+        Verify(!direct.Items[1].PendingResult && !board.Unseen.Contains(external.Key),"stale native flag does not re-light badge");
+        var echo=direct.Items[1].Copy();echo.At=echo.At.AddMilliseconds(30);
+        direct.Items[1]=echo;Update(direct);
+        Verify(!echo.PendingResult,"duplicate TRAE completion does not re-light badge");
+        var latest=direct.Items[1].Copy();latest.Start=external.At.AddMilliseconds(200);latest.At=external.At.AddSeconds(1);
+        direct.Items[1]=latest;Update(direct);AcceptView(external);
+        Verify(latest.PendingResult && board.Unseen.Contains(latest.Key),"old direct visit cannot consume next turn");
+        alert.Hide();opts.QuietUntil=DateTime.UtcNow.AddMinutes(30).Ticks;
+        Update(Fake(Stage.Running));Update(Fake(Stage.Error));Verify(!alert.IsVisible && V.Counts(data)[0]==1,"quiet mode keeps errors");
+        opts.Mini=true;DrawPill();pill.UpdateLayout();Verify(pill.ActualWidth==86,"mini mode");
+        var area=WorkArea();pill.Top=area.Top+1;pill.Left=area.Left+2;Reveal();panel.UpdateLayout();
+        Verify(panel.Top>pill.Top && panel.Left>=area.Left,"top-left docking");
+        pill.Top=area.Bottom-55;pill.Left=area.Right-90;DrawPanel();panel.UpdateLayout();Verify(panel.Top+panel.ActualHeight<pill.Top+8,"bottom-right docking");
+        Close();Settings(true);Verify(MenuVisible && menu.Items.Count>7,"tray menu");menu.IsOpen=false;
+        Verify(Options.Load()!=null,"defaults");
+        var options=Util.Json().Deserialize<Options>(Util.Json().Serialize(opts));Verify(options.Mini && options.Private && !options.Hotkey,"settings serialization");
+        var storePath=Path.Combine(folder,"receipt-"+Guid.NewGuid().ToString("N")+".json");
+        var book=new ResultBook(storePath);
+        var prior=new Item("Codex","private-session-name"){State=Stage.Done,Title="private-title",At=DateTime.UtcNow.AddHours(-2)};
+        book.Apply(prior,false);Verify(!prior.PendingResult,"no retroactive unknown results");
+        prior.NativeUnread=true;book.Apply(prior,false);Verify(prior.PendingResult && book.Save(),"native unread persists");
+        var disk=File.ReadAllText(storePath);
+        Verify(!disk.Contains("private-title") && !disk.Contains("private-session-name"),"no titles or raw id persisted");
+        var restored=new ResultBook(storePath);
+        prior.NativeUnread=null;prior.PendingResult=false;
+        restored.Apply(prior,false);Verify(prior.PendingResult,"restart keeps unread");
+        restored.Mark(prior,false);Verify(restored.Save(),"save manual acknowledgement");
+        prior.NativeUnread=true;
+        new ResultBook(storePath).Apply(prior,false);Verify(!prior.PendingResult,"same result cannot be re-notified");
+        prior.At=prior.At.AddMinutes(1);
+        restored.Apply(prior,false);Verify(prior.PendingResult,"next turn ignores old mark");
+        var newer=prior.Copy();newer.At=DateTime.UtcNow.AddMilliseconds(5);newer.NativeUnread=null;
+        new ResultBook(storePath).Apply(newer,false);Verify(newer.PendingResult,"offline completion recovered");
+        var stopped=new Item("DSH","interrupted"){State=Stage.Stopped,At=DateTime.UtcNow,NativeUnread=true};
+        book.Apply(stopped,true);Verify(!stopped.PendingResult,"stopped excluded");
+        detected=Agents.New.ToArray();
+        Verify(PendingTools.Length==5 && Sources.Length==4 && Agents.New.All(Excluded.Contains),"opt in required before monitoring");
+        opts.Mini=false;DrawPill();pill.UpdateLayout();
+        invitePending=true;TryInvite();
+        Verify(Quiet && !alert.IsVisible && invitePending,"discovery respects quiet mode");
+        opts.QuietUntil=0;
+        ShowAlert("示例","确认选项","wait",V.Gold,"test-task");
+        TryInvite();
+        Verify(alert.IsVisible && toastKey=="test-task" && invitePending,"task alerts precede discovery");
+        alert.Hide();TryInvite();alert.UpdateLayout();
+        Verify(!invitePending && toastKey=="" && alert.IsVisible,"discovery resumes after task alert");
+        Verify(alert.IsVisible && !alert.IsActive && alert.ActualHeight>70,"non-activating discovery invitation");
+        Reveal();managing=true;DrawPanel();panel.UpdateLayout();
+        Verify(panel.ActualHeight<=WorkArea().Height && panel.Top>=WorkArea().Top && panel.Top+panel.ActualHeight<=WorkArea().Bottom+1,"picker fits work area");
+        Decide(new[]{Agents.Claude},true);
+        Verify(PendingTools.Length==4 && Sources.Contains(Agents.Claude) && !probe.Disabled.Contains(Agents.Claude),"enable only selected source");
+        ToggleSource(Agents.Claude);
+        Verify(probe.Disabled.Contains(Agents.Claude) && Sources.Contains(Agents.Claude),"paused sources excluded");
+        ToggleSource(Agents.Claude);Decide(new[]{Agents.Claude},false);
+        Verify(Excluded.Contains(Agents.Claude) && !PendingTools.Contains(Agents.Claude),"removed source not suggested again");
+        Decide(PendingTools,false);
+        Verify(PendingTools.Length==0 && Sources.Length==4,"dismiss pending batch");
+        var saved=Util.Json().Deserialize<Options>(File.ReadAllText(opts.TestFile));
+        Verify(saved.Ignored.Length==5 && saved.Added.Length==0 && saved.Discover,"consent choices persist");
+        Decide(Agents.New,true);BackToTasks();panel.UpdateLayout();
+        Verify(Sources.Length==9 && board.Tools.Length==9 && panel.ActualHeight<WorkArea().Height,"nine sources on task panel");
+        var old=Util.Json().Deserialize<Options>("{\"Disabled\":[],\"Mini\":true}");
+        Verify(old.Added.Length==0 && old.Mini && old.Discover,"upgrade preserves preferences without adding sources");
+    }
+}
+}
