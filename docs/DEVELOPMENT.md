@@ -59,7 +59,7 @@ python .\tests\fixtures.py $dir
 .\bin\TaskLight.exe --preview .\preview
 ```
 
-预览使用模拟任务生成。检查图片后，将需要更新的文件复制到 [docs/images](images)，避免提交真实对话截图。
+预览使用模拟任务生成。检查图片后，按版本保存到 [docs/images](images) 下的对应目录，例如 [v1.6.0](images/v1.6.0)。同步更新 README 中的图片路径，确保浅色和深色预览来自同一版本，避免提交真实对话截图。
 
 ## 源码导航
 
