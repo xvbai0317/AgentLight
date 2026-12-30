@@ -20,7 +20,7 @@ using Application=System.Windows.Application;
 
 [assembly: AssemblyTitle("任务灯")]
 [assembly: AssemblyProduct("任务灯 · TaskLight")]
-[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.6.3.0")]
 
 namespace TaskLight {
 class Options {
@@ -127,7 +127,6 @@ partial class Host {
         V.Configure(opts.Appearance);
         reader=new Reader(opts.Disabled,opts.Added);
         pill=Surface(PillWidth,"任务灯");panel=Surface(376,"任务灯 · 任务动态");alert=Surface(334,"任务灯 · 提醒");
-        Glass.Attach(pill,19);Glass.Attach(panel,29);Glass.Attach(alert,23);
         panel.PreviewKeyDown+=(s,e)=>{
             if(e.Key==Key.Escape){
                 if(managing || preferences)BackToTasks();

@@ -10,6 +10,8 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 namespace TaskLight {
 partial class Host {
     StringBuilder log=new StringBuilder();
@@ -37,8 +39,11 @@ partial class Host {
                 h.results=new ResultBook(null);
                 h.Start();h.clock.Stop();h.enabledGeneration++;
                 h.RunTest();
+                // Drain deferred deactivation from the tray menu before opening another panel.
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 await h.TestManualDetection();
                 h.TestAppearance();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 await h.RunForegroundTest();
             }catch(Exception ex){outcome=2;h.log.AppendLine(ex.ToString());}
             finally{h.Dispose();a.Shutdown();}
@@ -104,6 +109,7 @@ partial class Host {
             Content=new TextBlock{Text="任务灯测试窗口 · 验证从原应用直接查看",Margin=new Thickness(12)}};
         try{
             demo.Show();demo.Activate();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             await TestPin(demo);
             var w=new AppWindow{App="DSH",Pid=Process.GetCurrentProcess().Id,Hwnd=new System.Windows.Interop.WindowInteropHelper(demo).Handle};
             var a=new Item("DSH","demo-first"){Title="示例甲",State=Stage.Done,At=DateTime.UtcNow,NativeUnread=true};
@@ -254,7 +260,63 @@ partial class Host {
         button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=Mouse.MouseDownEvent});
         button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,1,MouseButton.Left){RoutedEvent=Mouse.MouseUpEvent});
     }
+    // Render on transparent pixels so even a faint shadow in the positioning margin fails.
+    void CheckEdges(string name,Border surface,int width,int radius,bool pillSurface=false){
+        var slot=new Grid();
+        slot.Children.Add(surface);
+        slot.Measure(new Size(width,double.PositiveInfinity));
+        double height=slot.DesiredSize.Height;
+        slot.Arrange(new Rect(0,0,width,height));
+        slot.UpdateLayout();
+        foreach(double scale in new[]{1.0,1.25,1.5,2.0}){
+            bool clean=(!pillSurface || height==54) && CleanEdge(slot,width,height,radius,scale,pillSurface);
+            Verify(clean,"transparent exterior "+name+" dark="+V.Dark+" scale="+scale);
+        }
+    }
+    static bool CleanEdge(Grid slot,int width,double height,int radius,double scale,bool solid){
+        int w=(int)Math.Ceiling(width*scale),h=(int)Math.Ceiling(height*scale);
+        var bitmap=new RenderTargetBitmap(w,h,96*scale,96*scale,PixelFormats.Pbgra32);
+        bitmap.Render(slot);
+        var pixels=new byte[w*h*4];
+        bitmap.CopyPixels(pixels,w*4,0);
+        // Allow one device pixel for antialiasing around the expected rounded rectangle.
+        double limit=radius+1/scale;
+        for(int y=0;y<h;y++){
+            double py=(y+.5)/scale;
+            double dy=Math.Max(0,Math.Max(7+radius-py,py-(height-9-radius)));
+            for(int x=0;x<w;x++){
+                if(pixels[(y*w+x)*4+3]==0)continue;
+                double px=(x+.5)/scale;
+                double dx=Math.Max(0,Math.Max(8+radius-px,px-(width-8-radius)));
+                if(dx*dx+dy*dy>limit*limit)return false;
+            }
+        }
+        // Guard against blank renders. Sample the fill above the glyphs.
+        return pixels[((int)(11*scale)*w+w/2)*4+3]>=(solid?255:240);
+    }
+    void CheckAllEdges(){
+        var sample=Fake(Stage.Running);
+        CheckEdges("pill",V.Pill(sample,false,false,true,false,false),198,19,true);
+        CheckEdges("mini",V.Pill(sample,false,true,true,false,false),97,19,true);
+        CheckEdges("board",new Board().Create(sample),376,29);
+        CheckEdges("welcome",new Board().Create(new Snapshot()),376,29);
+        CheckEdges("manager",new Host(null).PreviewManager(),376,29);
+        CheckEdges("preferences",new Host(null).PreviewPreferences(),376,29);
+        CheckEdges("alert",V.Alert("","","",V.Gold,null,Fake(Stage.Waiting).Items[0]),334,23);
+    }
+    void CheckLogos(){
+        var images=new System.Collections.Generic.HashSet<ImageSource>();
+        foreach(string name in Agents.All){
+            var icon=V.Badge(name);
+            var brush=icon.Background as ImageBrush;
+            Verify(brush!=null && brush.IsFrozen && images.Add(brush.ImageSource) &&
+                brush.ImageSource.Width>0 && icon.Width==32 && icon.Height==32 &&
+                V.Badge(name).Background==brush,"distinct cached application logo "+name);
+        }
+        Verify(!(V.Badge("MyAgent").Background is ImageBrush),"custom tools use generic icon");
+    }
     void TestAppearance(){
+        CheckLogos();
         opts.Private=false;
         data=Fake(Stage.Waiting);data.Items[0].Question="导航方案";
         data.Items[2].PendingResult=true;
@@ -281,6 +343,7 @@ partial class Host {
             var saved=Options.Load(opts.TestFile);
             Verify((i==0 || V.Dark==(i==2)) && saved.Appearance==i && saved.Added.Length==9 && panel.ActualHeight<=WorkArea().Height,
                 "appearance persisted with tools and layout "+i);
+            if(i!=0)CheckAllEdges();
         }
         BackToTasks();Close();
         var wait=data.Items[0];

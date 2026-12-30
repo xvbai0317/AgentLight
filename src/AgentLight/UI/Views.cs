@@ -9,7 +9,6 @@ using System.Windows.Media.Imaging;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Shapes;
-using System.Windows.Media.Effects;
 using Path=System.Windows.Shapes.Path;
 using Color=System.Windows.Media.Color;
 
@@ -68,16 +67,6 @@ static partial class V {
             case "grid":d="M3,3H10V10H3Z M14,3H21V10H14Z M3,14H10V21H3Z M14,14H21V21H14Z";break;
             case "search":d="M17,10 A7,7 0 1 1 16.99,9.98 M15,15L21,21";break;
             case "scan":d="M3,8V5Q3,3 5,3H8 M16,3H19Q21,3 21,5V8 M3,16V19Q3,21 5,21H8 M16,21H19Q21,21 21,19V16 M15,11A4,4 0 1 1 14.99,10.99 M14,14L17,17";break;
-            case "fork":d="M8,6A2.5,2.5 0 1 1 7.99,5.99 M21,6A2.5,2.5 0 1 1 20.99,5.99 M14.5,18A2.5,2.5 0 1 1 14.49,17.99 M5.5,9Q5.5,12 12,12Q18.5,12 18.5,9 M12,12V15";break;
-            case "bot":d="M4,7H20V18H4Z M9,11V14 M15,11V14 M12,4V7";break;
-            case "cloud":d="M6,17A4,4 0 0 1 5,10 A7,7 0 0 1 19,9 A4.4,4.4 0 0 1 19,17H18 M8,11L11,14L8,17 M13,17H16";break;
-            case "terminal":d="M4,6L11,12L4,18 M13,17H20";break;
-            case "buddy":d="M3,6L7,18L12,9L17,18L21,6";break;
-            case "star":d="M12,3V21 M3,12H21 M4.2,7.5L19.8,16.5 M7.5,4.2L16.5,19.8 M7.5,19.8L16.5,4.2 M4.2,16.5L19.8,7.5";thickness=2.15;break;
-            case "cube":d="M12,2L20.6,7V17L12,22L3.4,17V7Z M3.4,7L12,12L20.6,7 M12,12V22 M3.4,7L20.6,17";break;
-            case "spark":d="M12,2Q13,11 22,12Q13,13 12,22Q11,13 2,12Q11,11 12,2Z";break;
-            case "arch":d="M3,18Q8,3 12,5Q16,3 21,18 M7,16Q12,12 17,16";break;
-            case "chat":d="M4,4H20V17H11L5,21V17H4Z M8,10H16";break;
             case "trash":d="M4,6H20 M9,6V3H15V6 M6,6L7,21H17L18,6 M10,10V17 M14,10V17";break;
             case "mini":d="M3,10H10V3 M10,10L3,3 M14,21V14H21 M14,14L21,21";break;
             case "hide":d="M3,3L21,21 M5,7Q2,10 2,12Q8,22 17,17 M9,6Q17,3 22,12L20,15 M9,10Q7,16 14,15";break;
@@ -148,12 +137,12 @@ static partial class V {
         button.Checked+=toggle;button.Unchecked+=toggle;
         return button;
     }
-    public static Border Shell(UIElement child,int radius){
-        string a=Dark?"#152137":"#EEF7FF",b=Dark?"#0E1829":"#DBECFA";
-        string alpha=Transparent?(Glass.Enabled?"#D9":"#F3"):"#FF";
+    public static Border Shell(UIElement child,int radius,bool solid=false){
+        // Paint inside the rounded border only. Window-wide blur also blurs the positioning margins.
+        string alpha=Transparent && !solid?"#FC":"#FF";
         var shell=Frame(child,radius);
-        shell.Background=new LinearGradientBrush(B(alpha+a.Substring(1)).Color,B(alpha+b.Substring(1)).Color,65);
-        shell.Effect=new DropShadowEffect{Opacity=.22,BlurRadius=12,ShadowDepth=3,Direction=270,Color=Colors.Black};
+        shell.Background=new LinearGradientBrush(B(alpha+(Dark?"17243A":"EEF7FF")).Color,B(alpha+(Dark?"0E1829":"DAEBF9")).Color,65);
+        shell.BorderBrush=B(Dark?"#45546A":"#C5D7E8");
         return shell.Margin(8,7,8,9);
     }
     public static string Accent(Stage stage){
@@ -186,7 +175,9 @@ static partial class V {
         if(unread||broken){
             var dot=Dot(broken?Gold:Blue,5).Margin(0,5,7);dot.HorizontalAlignment=HorizontalAlignment.Right;dot.VerticalAlignment=VerticalAlignment.Top;outer.Children.Add(dot);
         }
-        var pill=Shell(outer,19);pill.Height=38;
+        // Keep the 54 DIP layout slot for positioning, but paint only the 38 DIP capsule.
+        var pill=Shell(outer,19,solid:true);
+        pill.Height=38;
         pill.ToolTip=String.Format("任务灯   需关注 {0}   执行中 {1}   已完成待查看 {2}\n单击展开或收起，拖动移位，右键设置{3}",ns[0],ns[1],ns[2],broken?"\n部分来源或未读记录需要检查":"");
         pill.Cursor=Cursors.Hand;return pill;
     }
@@ -195,7 +186,7 @@ static partial class V {
     }
     public static Border Decision(Item x,bool privacy,string title,Action open){
         bool waiting=x.State==Stage.Waiting;
-        var badge=(waiting?Tile("fork","#FFB643","#FF7B00",32):Badge(x.App)).Margin(0,0,10);
+        var badge=Badge(x.App).Margin(0,0,10);
         badge.VerticalAlignment=VerticalAlignment.Top;
         var link=Box(H(Text(waiting?"去决定":"去查看",12,Blue,true),Glyph("go",Blue,14).Margin(3)),Active,14,9,4);
         var meta=Split(Text(Status(x),12,Accent(x.State),true).Margin(0,0,8),Text(x.App+"  ·  "+Util.Ago(x.At),11.6,Muted),link);
@@ -232,7 +223,7 @@ static partial class V {
     public static Border Alert(string title,string note,string icon,string color,Action dismiss,Item task=null,bool privacy=false,int others=0){
         var close=Button("close","仅收起本次提醒",dismiss).Margin(5,-5,-5);
         close.VerticalAlignment=VerticalAlignment.Top;close.Name="DismissAlert";
-        var badge=task==null?Box(Glyph(icon,color,22),"Transparent",0):task.State==Stage.Done?Badge(task.App):Tile(task.State==Stage.Error?"wait":"fork","#FFB643","#FF7B00",32);
+        var badge=task==null?Box(Glyph(icon,color,22),"Transparent",0):Badge(task.App);
         badge.VerticalAlignment=VerticalAlignment.Top;
         var content=Col();
         if(task!=null){

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/v1.6.0/mark.png" width="52" height="52" alt="AgentLight 标志">
+  <img src="docs/images/v1.6.3/mark.png" width="52" height="52" alt="AgentLight 标志">
 </p>
 
 <h1 align="center">AgentLight · 任务灯</h1>
@@ -7,7 +7,12 @@
 <p align="center">在桌面浮条上查看多个 AI 助手的任务进度，及时收到决策和完成提醒。</p>
 
 <p align="center">
-  <strong>Windows 10 / 11 x64</strong> · .NET Framework 4.8 · v1.6.0
+  <strong>Windows 10 / 11 x64</strong> · .NET Framework 4.8 · v1.6.3
+</p>
+
+<p align="center">
+  <a href="https://github.com/xvbai0317/AgentLight/releases/download/v1.6.3/AgentLight-v1.6.3-windows-x64.zip"><strong>下载 Windows x64 便携版</strong></a> ·
+  <a href="https://github.com/xvbai0317/AgentLight/releases/tag/v1.6.3">更新说明</a>
 </p>
 
 <p align="center">
@@ -20,9 +25,9 @@
 
 | 浅色模式 | 深色模式 |
 | :---: | :---: |
-| <img src="docs/images/v1.6.0/preview.png" width="390" alt="浅色任务面板，顶部为待决定卡片，底部为搜索和工具管理入口"> | <img src="docs/images/v1.6.0/dark.png" width="390" alt="深色任务面板，显示同一组任务与状态计数"> |
+| <img src="docs/images/v1.6.3/preview.png" width="390" alt="浅色任务面板，顶部为待决定卡片，底部为搜索和工具管理入口"> | <img src="docs/images/v1.6.3/dark.png" width="390" alt="深色任务面板，显示同一组任务与状态计数"> |
 
-<p align="center"><sub>以上界面由任务灯 v1.6.0 使用模拟任务生成。点击图片可查看大图。</sub></p>
+<p align="center"><sub>以上界面由任务灯 v1.6.3 使用模拟任务生成。点击图片可查看大图。</sub></p>
 
 ## 使用示例
 
@@ -36,7 +41,7 @@
 | **已结束** | TRAE 已完成接口变更清单核对 | 在展开的面板中回看记录。右键可恢复未读标记。 |
 
 <p align="center">
-  <img src="docs/images/v1.6.0/alerts.png" width="420" alt="桌面提醒示例，上图为 TRAE 等待决定，下图为 Cursor 完成未读">
+  <img src="docs/images/v1.6.3/alerts.png" width="420" alt="桌面提醒示例，上图为 TRAE 等待决定，下图为 Cursor 完成未读">
 </p>
 
 点击桌面提醒会在面板中定位对应任务。点击 **×** 只关闭提醒，待决定项和未读标记都会保留。
@@ -47,7 +52,7 @@
 
 ### 1. 启动任务灯
 
-- **已有便携版**　解压后双击 `TaskLight.exe`，将同目录的 `libzstd.dll` 和 `Zstd-LICENSE.txt` 一起保留。
+- **使用便携版**　从 [GitHub Releases](https://github.com/xvbai0317/AgentLight/releases/latest) 下载 Windows x64 便携包，完整解压后双击 `TaskLight.exe`。请保留同目录的 DLL 和说明文件。
 - **从源码构建**　下载并解压仓库源码，在仓库根目录打开 PowerShell，运行以下命令。构建使用系统自带的 C# 编译器，无需下载 NuGet 包。
 
 ```powershell
@@ -66,7 +71,7 @@
 3. 点击 **添加所选** 开始监测。直接返回或关闭面板会放弃本次勾选。
 
 <p align="center">
-  <img src="docs/images/v1.6.0/tools.png" width="360" alt="手动勾选示例，已选中 TRAE 和 Claude Code，点击添加所选后才开始监测">
+  <img src="docs/images/v1.6.3/tools.png" width="360" alt="手动勾选示例，已选中 TRAE 和 Claude Code，点击添加所选后才开始监测">
 </p>
 
 需要增减工具时，打开面板底部的 **管理工具**，可以重新检测、暂停、恢复或移除工具。任务灯会记住你的选择和暂停状态。
@@ -83,6 +88,14 @@
 | --- | --- |
 | 手动检测并选择添加 | Antigravity（反重力）、Claude Code、Codex、Cursor、DeepSeek Harness（DSH）、Gemini CLI、TRAE、WorkBuddy、商汤小浣熊 |
 | 自定义上报 | 支持调用本地命令的工具或脚本，可通过 `--report` 提交状态 |
+
+### 管理工具
+
+下图展示添加全部九款工具后的界面。图标随程序提供，显示时无需联网。示例使用模拟数据，实际监测哪些工具由你选择。
+
+| 浅色模式 | 深色模式 |
+| :---: | :---: |
+| <img src="docs/images/v1.6.3/connected.png" width="390" alt="浅色管理工具页面，显示九款应用的图标和监测状态"> | <img src="docs/images/v1.6.3/connected-dark.png" width="390" alt="深色管理工具页面，显示九款应用的图标和监测状态"> |
 
 检测只检查本机进程名、快捷方式和常见安装或数据路径。确认添加后才会读取该工具的会话状态。若未检测到，请先启动对应工具并创建一次本地会话，再点击 **重新检测**。
 
@@ -114,7 +127,7 @@
 
 ## 外观与操作
 
-浅色和深色都使用半透明浮层、分组列表和底部搜索栏。默认跟随 Windows 应用主题，点击右上角 **…** 进入 **偏好设置** 即可手动切换。背景模糊效果取决于系统支持和透明效果设置。
+浮条、面板和提醒使用圆角细边框，轮廓外完全透明。关闭系统透明效果后，面板和提醒使用不透明底色。外观默认跟随 Windows 应用主题，点击右上角 **…** 进入 **偏好设置** 即可手动切换。
 
 | 操作 | 使用方法 |
 | --- | --- |
@@ -130,7 +143,7 @@
 
 | 首次使用 | 偏好设置 |
 | :---: | :---: |
-| <img src="docs/images/v1.6.0/welcome.png" width="350" alt="首次启动时没有监测任何工具，面板显示检测工具按钮"> | <img src="docs/images/v1.6.0/settings.png" width="350" alt="偏好设置中的主题、优先状态、隐私、静音和固定开关"> |
+| <img src="docs/images/v1.6.3/welcome.png" width="350" alt="首次启动时没有监测任何工具，面板显示检测工具按钮"> | <img src="docs/images/v1.6.3/settings.png" width="350" alt="偏好设置中的主题、优先状态、隐私、静音和固定开关"> |
 
 </details>
 
@@ -153,14 +166,14 @@ AgentLight/
 │   ├── Windows/          窗口检测、会话跳转、前台已读同步
 │   ├── UI/               浮条、任务面板、工具管理
 │   ├── Diagnostics/      内置检查
-│   └── Resources/        应用图标
+│   └── Resources/        应用图标和工具标志
 ├── tests/                适配测试、桌面测试、模拟数据生成器
 ├── docs/                 使用说明、开发指南和示例图
-├── third_party/zstd/     x64 运行库和许可
+├── third_party/          x64 运行库、许可和应用图标来源
 ├── AgentLight.sln        Visual Studio 入口
 └── build.ps1             PowerShell 构建入口
 ```
 
 </details>
 
-[使用说明与自定义接入](docs/使用说明.txt) · [开发指南](docs/DEVELOPMENT.md) · [Zstandard 运行库许可](third_party/zstd/Zstd-LICENSE.txt)
+[使用说明与自定义接入](docs/使用说明.txt) · [开发指南](docs/DEVELOPMENT.md) · [应用图标来源](third_party/icons/AgentIcons-NOTICE.txt) · [Zstandard 运行库许可](third_party/zstd/Zstd-LICENSE.txt)

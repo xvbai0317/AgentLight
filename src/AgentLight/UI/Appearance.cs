@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
 namespace TaskLight {
@@ -53,21 +55,42 @@ static partial class V {
         }
         return row;
     }
-    public static Border Badge(string app,int size=32){
-        string glyph,top,bottom;
-        switch(app){
-            case "TRAE":glyph="bot";top="#20CB9B";bottom="#058868";break;
-            case "Codex":glyph="cloud";top="#58A5FF";bottom="#1163ED";break;
-            case "DSH":glyph="terminal";top="#6978FF";bottom="#4741DC";break;
-            case "WorkBuddy":glyph="buddy";top="#A26AE5";bottom="#743BB5";break;
-            case Agents.Claude:glyph="star";top="#FF9662";bottom="#EF6238";break;
-            case Agents.Cursor:glyph="cube";top="#555D6A";bottom="#151923";break;
-            case Agents.Gemini:glyph="spark";top="#7E87FF";bottom="#435ADB";break;
-            case Agents.Gravity:glyph="arch";top="#37A3E3";bottom="#2B65D1";break;
-            case Agents.Raccoon:glyph="chat";top="#FA8F62";bottom="#C93F70";break;
-            default:glyph="logo";top="#49C5C3";bottom="#076F95";break;
+    static readonly Dictionary<string,string> LogoNames=new Dictionary<string,string>{
+        {"Codex","Codex"},{"TRAE","Trae"},{"DSH","Dsh"},{"WorkBuddy","WorkBuddy"},
+        {Agents.Gravity,"Antigravity"},{Agents.Raccoon,"Raccoon"},{Agents.Claude,"ClaudeCode"},
+        {Agents.Cursor,"Cursor"},{Agents.Gemini,"Gemini"}
+    };
+    // Cache only known applications. Custom report names never become paths or resource identifiers.
+    static readonly Dictionary<string,ImageBrush> Logos=new Dictionary<string,ImageBrush>();
+    static ImageBrush AppLogo(string app){
+        string name;
+        if(app==null || !LogoNames.TryGetValue(app,out name))return null;
+        ImageBrush logo;
+        if(Logos.TryGetValue(app,out logo))return logo;
+        using(var stream=typeof(V).Assembly.GetManifestResourceStream("TaskLight.Resources.Logos."+name+".png")){
+            if(stream==null)return null;
+            var image=new BitmapImage();
+            image.BeginInit();
+            image.CacheOption=BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth=96;
+            image.StreamSource=stream;
+            image.EndInit();
+            image.Freeze();
+            logo=new ImageBrush(image){Stretch=Stretch.Uniform};
+            logo.Freeze();
+            Logos.Add(app,logo);
+            return logo;
         }
-        return Tile(glyph,top,bottom,size);
+    }
+    public static Border Badge(string app,int size=32){
+        var logo=AppLogo(app);
+        if(logo==null)return Tile("logo","#49C5C3","#076F95",size);
+        var icon=new Border{Width=size,Height=size,Background=logo,VerticalAlignment=VerticalAlignment.Center,
+            CornerRadius=new CornerRadius(app==Agents.Gravity?0:size*.22)};
+        RenderOptions.SetBitmapScalingMode(icon,BitmapScalingMode.HighQuality);
+        if(!Dark && (app=="Codex" || app=="TRAE" || app==Agents.Raccoon))
+            icon.Child=new Border{BorderBrush=B(Line),BorderThickness=new Thickness(1),CornerRadius=icon.CornerRadius};
+        return icon;
     }
     public static Border Tile(string glyph,string top,string bottom,int size){
         var tile=Box(Glyph(glyph,"White",size*.65),top,size/3);

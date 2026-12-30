@@ -29,6 +29,14 @@ $references = foreach ($entry in $project.SelectNodes('//ms:ItemGroup/ms:Referen
 
 $icon = Join-Path $sourceRoot $project.SelectSingleNode('//ms:ApplicationIcon', $ns).InnerText
 $options = @('/nologo', '/codepage:65001', '/platform:x64', '/optimize+')
+$rootNamespace = $project.SelectSingleNode('//ms:RootNamespace', $ns).InnerText
+foreach ($entry in $project.SelectNodes('//ms:ItemGroup/ms:EmbeddedResource', $ns)) {
+    $pattern = Join-Path $sourceRoot $entry.Include
+    foreach ($file in Get-ChildItem -Path $pattern -File) {
+        $resource = $file.FullName.Substring($sourceRoot.Length + 1).Replace('\', '.')
+        $options += "/resource:$($file.FullName),$rootNamespace.$resource"
+    }
+}
 if ($Adapters) {
     $options += '/define:FIXTURES', '/target:exe', '/main:TaskLight.AdapterChecks', "/out:$output\AdapterChecks.exe"
     $sources += Join-Path $testRoot 'Adapters.cs'

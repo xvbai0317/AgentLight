@@ -55,10 +55,14 @@
     <Compile Include="UI\Preview.cs" />
     <Compile Include="UI\Views.cs" />
     <Compile Include="Windows\Desktop.cs" />
-    <Compile Include="Windows\Glass.cs" />
     <Compile Include="Windows\LocalViews.cs" />
     <Compile Include="Windows\Navigation.cs" />
     <None Include="Resources\icon.ico" />
+    <EmbeddedResource Include="Resources\Logos\*.png" />
+    <Content Include="..\..\third_party\icons\AgentIcons-NOTICE.txt">
+      <Link>AgentIcons-NOTICE.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="..\..\third_party\zstd\libzstd.dll">
       <Link>libzstd.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

@@ -7,6 +7,11 @@ using System.Windows.Media;
 
 namespace TaskLight {
 partial class Host {
+    internal Border PreviewConnected(){
+        opts=new Options{Added=Agents.All};
+        foreach(string app in Agents.All)data.Notices[app]="正常";
+        return Manager(572);
+    }
     internal Border PreviewPreferences(){opts=new Options{Pinned=true,Added=new[]{"TRAE","Codex",Agents.Claude,Agents.Cursor}};return PreferencePanel(540);}
 }
 static class PreviewImages {
@@ -35,6 +40,8 @@ static class PreviewImages {
             var pill=V.Pill(snap,true,false,false,false,false);pill.Width=198;pill.HorizontalAlignment=HorizontalAlignment.Center;
             var stack=V.Col(pill,b.Create(snap));stack.Width=376;
             Render(folder,mode==1?"preview":"dark",stack,684);
+            var connected=new Host(null).PreviewConnected();connected.Width=376;
+            Render(folder,mode==1?"connected":"connected-dark",connected,704);
             var host=new Host(null);
             if(mode==1){
                 var tools=host.PreviewManager();tools.Width=376;Render(folder,"tools",tools,625);

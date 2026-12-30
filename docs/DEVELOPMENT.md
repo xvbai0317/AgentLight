@@ -11,7 +11,7 @@
 .\bin\TaskLight.exe
 ```
 
-[构建脚本](../build.ps1)直接使用 .NET Framework 自带的 C# 编译器，无需安装 Visual Studio 或还原 NuGet 包。使用 `-Destination` 可指定输出目录。生成便携版时，将 `TaskLight.exe`、`libzstd.dll` 和 `Zstd-LICENSE.txt` 放在同一目录。
+[构建脚本](../build.ps1)直接使用 .NET Framework 自带的 C# 编译器，无需安装 Visual Studio 或还原 NuGet 包。使用 `-Destination` 可指定输出目录。生成便携版时，将 `TaskLight.exe`、`libzstd.dll`、`AgentIcons-NOTICE.txt` 和 `Zstd-LICENSE.txt` 放在同一目录。
 
 ### Visual Studio
 
@@ -59,7 +59,9 @@ python .\tests\fixtures.py $dir
 .\bin\TaskLight.exe --preview .\preview
 ```
 
-预览使用模拟任务生成。检查图片后，按版本保存到 [docs/images](images) 下的对应目录，例如 [v1.6.0](images/v1.6.0)。同步更新 README 中的图片路径，确保浅色和深色预览来自同一版本，避免提交真实对话截图。
+预览使用模拟任务生成。检查图片后，按版本保存到 [docs/images](images) 下的对应目录，例如 [v1.6.3](images/v1.6.3)。同步更新 README 中的图片路径和下载链接，确保浅色和深色预览来自同一版本，避免提交真实对话截图。
+
+应用图标位于 [Resources/Logos](../src/AgentLight/Resources/Logos)，两种构建方式均将 PNG 嵌入程序。新增图标时请同步维护 [图标来源说明](../third_party/icons/AgentIcons-NOTICE.txt)。
 
 ## 源码导航
 
