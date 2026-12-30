@@ -38,6 +38,7 @@ partial class Host {
                 h.Start();h.clock.Stop();h.enabledGeneration++;
                 h.RunTest();
                 await h.TestManualDetection();
+                h.TestAppearance();
                 await h.RunForegroundTest();
             }catch(Exception ex){outcome=2;h.log.AppendLine(ex.ToString());}
             finally{h.Dispose();a.Shutdown();}
@@ -199,7 +200,7 @@ partial class Host {
         Verify(latest.PendingResult && board.Unseen.Contains(latest.Key),"old direct visit cannot consume next turn");
         alert.Hide();opts.QuietUntil=DateTime.UtcNow.AddMinutes(30).Ticks;
         Update(Fake(Stage.Running));Update(Fake(Stage.Error));Verify(!alert.IsVisible && V.Counts(data)[0]==1,"quiet mode keeps errors");
-        opts.Mini=true;DrawPill();pill.UpdateLayout();Verify(pill.ActualWidth==86,"mini mode");
+        opts.Mini=true;DrawPill();pill.UpdateLayout();Verify(pill.ActualWidth==97,"mini mode");
         var area=WorkArea();pill.Top=area.Top+1;pill.Left=area.Left+2;Reveal();panel.UpdateLayout();
         Verify(panel.Top>pill.Top && panel.Left>=area.Left,"top-left docking");
         pill.Top=area.Bottom-55;pill.Left=area.Right-90;DrawPanel();panel.UpdateLayout();Verify(panel.Top+panel.ActualHeight<pill.Top+8,"bottom-right docking");
@@ -248,6 +249,50 @@ partial class Host {
         var check=FindControl<CheckBox>(panel,name);
         if(check==null || check.ActualWidth<200)throw new Exception("Missing tool choice: "+name);
         ((IToggleProvider)new CheckBoxAutomationPeer(check)).Toggle();
+    }
+    static void ClickOn(Border button){
+        button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=Mouse.MouseDownEvent});
+        button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,1,MouseButton.Left){RoutedEvent=Mouse.MouseUpEvent});
+    }
+    void TestAppearance(){
+        opts.Private=false;
+        data=Fake(Stage.Waiting);data.Items[0].Question="导航方案";
+        data.Items[2].PendingResult=true;
+        Reveal();panel.UpdateLayout();
+        Verify(FindControl<Border>(panel,"Decision")!=null,"waiting task presented as a decision card");
+        var input=FindControl<TextBox>(panel,"TaskSearch");
+        Verify(input!=null&&input.ActualWidth>90,"search visible on task board");
+        input.Focus();input.Text="导航";input.CaretIndex=1;
+        Refresh();panel.UpdateLayout();
+        Verify(input==board.Search && input.IsKeyboardFocusWithin && input.CaretIndex==1 && board.Query=="导航","background redraw preserves focused text box and caret");
+        Verify(((StackPanel)board.View.Content).Children.Count==1 && FindControl<Border>(panel,"Decision")!=null,"question search narrows visible tasks");
+        input.Text="coDEX";panel.UpdateLayout();
+        Verify(((StackPanel)board.View.Content).Children.Count==3,"case insensitive tool search");
+        input.Text="示例 11";panel.UpdateLayout();
+        Verify(((StackPanel)board.View.Content).Children.Count==1 && board.View.ScrollableHeight==0,"title search and automatic scroll reset");
+        TogglePrivate();panel.UpdateLayout();
+        Verify(board.Query=="" && !Board.Matches(data.Items[0],"导航",true) && !Board.Matches(data.Items[0],"示例",true) &&
+            Board.Matches(data.Items[0],"Codex",true),"privacy clears the query and prevents hidden content matches");
+        TogglePrivate();
+        board.Menu();panel.UpdateLayout();
+        Verify(preferences && !managing && FindControl<Border>(panel,"Theme0")!=null,"preferences offer system appearance");
+        foreach(int i in new[]{2,1,0}){
+            ClickOn(FindControl<Border>(panel,"Theme"+i));panel.UpdateLayout();
+            var saved=Options.Load(opts.TestFile);
+            Verify((i==0 || V.Dark==(i==2)) && saved.Appearance==i && saved.Added.Length==9 && panel.ActualHeight<=WorkArea().Height,
+                "appearance persisted with tools and layout "+i);
+        }
+        BackToTasks();Close();
+        var wait=data.Items[0];
+        ShowAlert("","","",V.Gold,wait);alert.UpdateLayout();
+        ClickOn(FindControl<Border>(alert,"DismissAlert"));
+        Verify(!Opened && !alert.IsVisible && wait.State==Stage.Waiting,"dismissing a notification does not open or resolve a task");
+        ShowAlert("","","",V.Gold,wait);alert.UpdateLayout();ClickOn((Border)alert.Content);panel.UpdateLayout();
+        Verify(Opened && board.FocusKey==wait.Key && board.Filter==0 && wait.State==Stage.Waiting,"decision alert opens matching filter without approval");
+        Close();var unread=data.Items[2];
+        ShowAlert("","","",V.Blue,unread);alert.UpdateLayout();ClickOn((Border)alert.Content);panel.UpdateLayout();
+        Verify(Opened && board.FocusKey==unread.Key && board.Filter==2 && unread.PendingResult,"completion alert opens unread filter without marking it read");
+        Close();
     }
     async System.Threading.Tasks.Task TestManualDetection(){
         int calls=0;

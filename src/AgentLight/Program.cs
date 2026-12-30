@@ -20,7 +20,7 @@ using Application=System.Windows.Application;
 
 [assembly: AssemblyTitle("任务灯")]
 [assembly: AssemblyProduct("任务灯 · TaskLight")]
-[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 
 namespace TaskLight {
 class Options {
@@ -29,12 +29,14 @@ class Options {
     public bool Mini=false,Private=false,Buttons=true,HideFull=true,Hotkey=false,Pinned=false;
     public string[] Disabled=new string[0],Added=new string[0];
     public long QuietUntil;
+    public int Appearance;
     public static string FileName {get{return Path.Combine(Util.Settings,"preferences.json");}}
     public static Options Load(string path=null){
         try{
             var o=Util.Json().Deserialize<Options>(File.ReadAllText(path??FileName));
             if(o==null || double.IsNaN(o.Left) || double.IsNaN(o.Top))return new Options();
             // In older profiles only Added records an explicit choice. Never infer consent from defaults.
+            if(o.Appearance<0||o.Appearance>2)o.Appearance=0;
             o.Added=Agents.Monitored(o.Added);
             o.Disabled=o.Added.Intersect(o.Disabled??new string[0]).ToArray();
             return o;
@@ -56,7 +58,7 @@ class Program {
         Desktop.SetProcessDPIAware();
         try{
             if(args.Length>0 && args[0]=="--report")return Extra.Report(args);
-            if(args.Length==2&&args[0]=="--preview"){Preview(args[1]);return 0;}
+            if(args.Length==2&&args[0]=="--preview"){PreviewImages.Save(args[1]);return 0;}
             if(args.Length==2&&args[0]=="--check"){
                 File.WriteAllText(args[1],Checks.Run(true),Encoding.UTF8);return 0;
             }
@@ -80,34 +82,6 @@ class Program {
             Directory.CreateDirectory(Util.Settings);
             File.WriteAllText(Path.Combine(Util.Settings,"last-error.txt"),DateTime.Now.ToString("s")+" "+e.GetType().Name+" "+e.StackTrace);
         }catch{}
-    }
-    static void Preview(string folder){
-        Directory.CreateDirectory(folder);
-        var snap=new Snapshot();
-        var now=DateTime.UtcNow;
-        snap.Items.Add(new Item("TRAE","1"){State=Stage.Waiting,At=now.AddMinutes(-2),Title="首页改版 · 选择导航方案",Question="移动端使用底部导航还是侧边栏？",Hint="需要回复"});
-        snap.Items.Add(new Item(Agents.Cursor,"2"){State=Stage.Done,At=now.AddMinutes(-4),Title="整理本周会议摘要",PendingResult=true});
-        snap.Items.Add(new Item(Agents.Claude,"3"){State=Stage.Running,At=now.AddSeconds(-15),Title="修复导出文件的中文编码"});
-        snap.Items.Add(new Item("TRAE","4"){State=Stage.Done,At=now.AddMinutes(-7),Title="核对采购清单与报价单"});
-        foreach(var item in snap.Items)snap.Notices[item.App]="正常";
-        var b=new Board{MaxList=390,Pinned=true,Tools=snap.Notices.Keys.ToArray()};b.Unseen.Add(snap.Items[1].Key);
-        var card=b.Create(snap);
-        var bg=new Grid{Background=new LinearGradientBrush(V.B("#354756").Color,V.B("#17222E").Color,55)};
-        var pill=V.Pill(snap,true,false,true,false,false);pill.Width=192;pill.HorizontalAlignment=HorizontalAlignment.Right;
-        var stack=V.Col(card,pill);stack.Width=376;stack.HorizontalAlignment=HorizontalAlignment.Center;stack.VerticalAlignment=VerticalAlignment.Center;
-        bg.Children.Add(stack);
-        var tip=V.Text("任务灯   /   示例任务",12,"#B0C5D6").Margin(30,0,0,37);tip.HorizontalAlignment=HorizontalAlignment.Left;tip.VerticalAlignment=VerticalAlignment.Bottom;bg.Children.Add(tip);
-        V.Save(bg,Path.Combine(folder,"preview.png"),420,604);
-        var demo=new Host(null);
-        var picker=demo.PreviewManager();
-        picker.Width=376;picker.HorizontalAlignment=HorizontalAlignment.Center;picker.VerticalAlignment=VerticalAlignment.Center;
-        var backdrop=new Grid{Background=bg.Background};backdrop.Children.Add(picker);
-        V.Save(backdrop,Path.Combine(folder,"tools.png"),416,600);
-        var welcome=new Board().Create(new Snapshot());
-        welcome.Width=376;welcome.VerticalAlignment=VerticalAlignment.Center;
-        var initial=new Grid{Background=bg.Background};initial.Children.Add(welcome);
-        V.Save(initial,Path.Combine(folder,"welcome.png"),416,380);
-        V.Save(V.Brand(64),Path.Combine(folder,"mark.png"),64,64,1);
     }
 }
 partial class Host {
@@ -135,7 +109,7 @@ partial class Host {
     bool Opened {get{return panel!=null && panel.IsVisible;}}
     bool MenuVisible {get{return menu!=null && menu.IsOpen;}}
     double Scale {get{var src=PresentationSource.FromVisual(pill);return src==null?1:src.CompositionTarget.TransformToDevice.M11;}}
-    double PillWidth {get{return opts.Mini?86:192;}}
+    double PillWidth {get{return opts.Mini?97:198;}}
     Rect WorkArea(){
         var a=Forms.Screen.FromHandle(hwnd).WorkingArea;double d=Scale;
         return new Rect(a.X/d,a.Y/d,a.Width/d,a.Height/d);
@@ -150,9 +124,20 @@ partial class Host {
         TextOptions.SetTextFormattingMode(w,TextFormattingMode.Display);return w;
     }
     public void Start(){
+        V.Configure(opts.Appearance);
         reader=new Reader(opts.Disabled,opts.Added);
-        pill=Surface(PillWidth,"任务灯");panel=Surface(376,"任务灯 · 任务动态");alert=Surface(316,"任务灯 · 提醒");
-        panel.KeyDown+=(s,e)=>{if(e.Key==Key.Escape){if(managing)BackToTasks();else Close();}};
+        pill=Surface(PillWidth,"任务灯");panel=Surface(376,"任务灯 · 任务动态");alert=Surface(334,"任务灯 · 提醒");
+        Glass.Attach(pill,19);Glass.Attach(panel,29);Glass.Attach(alert,23);
+        panel.PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.Escape){
+                if(managing || preferences)BackToTasks();
+                else if(board.Query!="")board.ClearSearch();
+                else Close();
+                e.Handled=true;
+            }else if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control && board.Search!=null && board.Search.IsVisible){
+                board.Search.Focus();board.Search.SelectAll();e.Handled=true;
+            }
+        };
         panel.Deactivated+=(s,e)=>app.Dispatcher.BeginInvoke(new Action(()=>{
             if(!disposed && !opts.Pinned && !MenuVisible && !panel.IsActive && !pill.IsActive)Close();
         }));
@@ -174,9 +159,10 @@ partial class Host {
             pill.ReleaseMouseCapture();
             if(drag){Clamp(true);drag=false;Refresh();}else Toggle();
         };
-        board.Manage=Manage;board.Detect=Detect;board.Jump=Jump;board.More=RowMenu;board.ReadOne=row=>SetRead(row);board.Source=Connections;board.ToggleQuiet=ToggleQuiet;
-        board.Close=Close;board.Menu=()=>Settings();board.Acknowledge=ReadAll;board.PinChanged=SetPinned;
-        board.Select=id=>{board.Scroll=0;board.Filter=id;DrawPanel();};
+        board.Manage=Manage;board.Detect=Detect;board.Jump=Jump;board.More=RowMenu;board.ReadOne=row=>SetRead(row,!row.PendingResult);board.ToggleQuiet=ToggleQuiet;
+        board.Close=Close;board.Menu=Preferences;board.Acknowledge=ReadAll;board.PinChanged=SetPinned;
+        board.QueryChanged=()=>{if(Opened && !managing && !preferences)DrawPanel();};
+        board.Select=id=>{board.FocusKey="";board.Scroll=0;board.Filter=id;DrawPanel();};
         hwnd=new WindowInteropHelper(pill).EnsureHandle();
         HwndSource.FromHwnd(hwnd).AddHook(Message);
         SetupKey();
@@ -214,12 +200,15 @@ partial class Host {
     }
     IntPtr Message(IntPtr w,int msg,IntPtr p,IntPtr l,ref bool done){
         if(msg==0x312 && p.ToInt32()==22){if(Opened)Close();else Reveal();done=true;}
-        if(msg==0x7e || msg==0x2e0)app.Dispatcher.BeginInvoke(new Action(()=>{Clamp(false);Refresh();}));
+        if(msg==0x7e || msg==0x2e0 || msg==0x1a || msg==0x320)app.Dispatcher.BeginInvoke(new Action(()=>{
+            if(disposed)return;
+            V.Configure(opts.Appearance);Clamp(false);Refresh();
+        }));
         return IntPtr.Zero;
     }
     void SetPinned(bool pinned){
         opts.Pinned=board.Pinned=pinned;
-        opts.Save();
+        opts.Save();if(preferences)DrawPanel();
     }
     void DismissTransientPanel(){
         if(!opts.Pinned)Close();
@@ -287,9 +276,8 @@ partial class Host {
         string sig=string.Join("|",data.Items.Select(x=>x.Key+x.State+x.PendingResult+x.Short+x.Window+x.Question+x.Hint+Util.Ago(x.At)))+string.Join("|",data.Notices.Select(x=>x.Key+x.Value))+string.Join(",",data.Windows.Select(w=>w.Hwnd.ToString()))+receiptError;
         if(sig!=signature){signature=sig;Refresh();}
         if(!Quiet && incoming.Count>0 && !Opened && !hidden && !full && !MenuVisible){
-            var r=incoming[0];string title=r.App+"  ·  "+r.Label;
-            if(incoming.Count>1)title+="    另有 "+(incoming.Count-1)+" 条动态";
-            ShowAlert(title,opts.Private?"点击查看任务动态":Util.Fallback(r.Question,r.Short),r.State==Stage.Done?"mail":"wait",V.Accent(r.State),r.Key);
+            var r=incoming.OrderBy(V.Priority).First();
+            ShowAlert("","","",V.Accent(r.State),r,incoming.Count-1);
         }
     }
     void DrawPill(){
@@ -297,7 +285,7 @@ partial class Host {
         var nums=V.Counts(data);
         bool broken=receiptError || data.Notices.Any(x=>x.Value!="正常" && x.Value!="已暂停");
         pill.Width=PillWidth;
-        pill.Content=V.Pill(data,Opened,opts.Mini,board.Unseen.Count>0,Quiet,broken);
+        pill.Content=V.Pill(data,Opened,opts.Mini,board.Unseen.Count>0,Quiet,broken,Sources.Length==0 && data.Items.Count==0);
         tray.Text="任务灯  需关注 "+V.Count(nums[0])+"  执行中 "+V.Count(nums[1])+"  待查看 "+V.Count(nums[2])+"  已结束 "+V.Count(nums[3])+(Quiet?"  静音中":"");
     }
     void Refresh(){DrawPill();if(Opened)DrawPanel();}
@@ -308,12 +296,12 @@ partial class Host {
             board.Privacy=opts.Private;board.Quiet=Quiet;board.Pinned=opts.Pinned;
             double ver=Math.Max(roomAbove,roomBelow);
             board.Tools=Sources;
-            board.MaxList=Math.Min(389,Math.Max(130,(ver<430?a.Height:ver)-222-(Sources.Length>4?36:0)));
-            w.Content=managing?Manager():board.Create(data);
+            board.MaxList=Math.Min(391,Math.Max(90,(ver<430?a.Height:ver)-229));
+            w.Content=preferences?PreferencePanel():managing?Manager():board.Create(data);
         }
         var el=(FrameworkElement)w.Content;el.Measure(new Size(w.Width,Double.PositiveInfinity));double h=el.DesiredSize.Height;
         bool right=pill.Left+PillWidth/2>a.Left+a.Width/2;
-        double x=right?pill.Left+PillWidth-w.Width:pill.Left;
+        double x=pill.Left+(PillWidth-w.Width)/2;
         double y=above?pill.Top-h+4:pill.Top+50;
         if(Math.Max(roomAbove,roomBelow)<h-4){
             x=right?pill.Left-w.Width+6:pill.Left+PillWidth-6;y=pill.Top-h/2+27;
@@ -321,11 +309,18 @@ partial class Host {
         w.Left=Math.Max(a.Left,Math.Min(a.Right-w.Width,x));w.Top=Math.Max(a.Top,Math.Min(a.Bottom-h,y));
     }
     void DrawPanel(){Place(panel,true);}
-    void ShowAlert(string title,string note,string icon,string color,string key=""){
+    void ShowAlert(string title,string note,string icon,string color,Item task=null,int others=0){
         if(!pill.IsVisible)return;
-        toastKey=key;
-        var view=V.Alert(title,note,icon,color);view.Cursor=Cursors.Hand;
-        view.MouseLeftButtonUp+=(s,e)=>{alert.Hide();Reveal();};
+        toastKey=task==null?"":task.Key;
+        var view=V.Alert(title,note,icon,color,()=>alert.Hide(),task,opts.Private,others);view.Cursor=Cursors.Hand;
+        view.MouseLeftButtonUp+=(s,e)=>{
+            alert.Hide();Reveal();
+            var current=data.Items.FirstOrDefault(x=>x.Key==toastKey);
+            if(current==null)return;
+            board.FocusKey=current.Key;
+            board.Filter=V.Attention(current)?0:current.PendingResult?2:-1;
+            DrawPanel();
+        };
         view.MouseRightButtonUp+=(s,e)=>alert.Hide();
         alert.Content=view;Place(alert,false);toastEnd=DateTime.UtcNow.AddSeconds(5);alert.Show();
     }
@@ -334,7 +329,7 @@ partial class Host {
         hidden=false;full=false;overrideUntil=DateTime.UtcNow.AddSeconds(3);
         if(!pill.IsVisible)pill.Show();
         Clamp(false);alert.Hide();
-        if(!Opened){board.Filter=-1;board.Scroll=0;}
+        if(!Opened)board.Reset();
         DrawPanel();panel.Show();panel.Activate();panel.Focus();DrawPill();nextAge=DateTime.UtcNow.AddSeconds(25);
     }
     void Toggle(){if(Opened)Close();else Reveal();}
@@ -494,12 +489,13 @@ partial class Host {
         var m=NewMenu();
         if(receiptError)Add(m,"未读记录暂时无法保存",null);
         if(fromTray)Add(m,"打开任务面板",Reveal);
+        Add(m,"偏好设置",Preferences);
         Add(m,"管理工具 · "+Sources.Length+" 个已接入",Manage);
         Add(m,"检测工具",Detect);
         m.Items.Add(new Separator());
         Add(m,Quiet?"恢复提醒":"安静 30 分钟",ToggleQuiet,Quiet);
-        Add(m,"仅显示优先状态",()=>{double old=PillWidth;opts.Mini=!opts.Mini;pill.Left+=old-PillWidth;Refresh();Clamp(true);},opts.Mini);
-        Add(m,"隐藏任务标题和问题",()=>{opts.Private=!opts.Private;opts.Save();alert.Hide();Refresh();},opts.Private);
+        Add(m,"仅显示优先状态",ToggleMini,opts.Mini);
+        Add(m,"隐藏任务标题和问题",TogglePrivate,opts.Private);
         Add(m,"全屏时自动隐藏",()=>{opts.HideFull=!opts.HideFull;opts.Save();},opts.HideFull);
         Add(m,"辅助检测可见审批按钮",()=>{opts.Buttons=!opts.Buttons;probe.Enabled=opts.Buttons;opts.Save();nextScan=DateTime.MinValue;},opts.Buttons);
         Add(m,"快捷键 Ctrl + Alt + F9"+(opts.Hotkey&&!hot?"（被占用）":""),()=>{opts.Hotkey=!opts.Hotkey;SetupKey();opts.Save();},hot);

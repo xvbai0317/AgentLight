@@ -49,8 +49,13 @@
     <Compile Include="Monitoring\Sources.cs" />
     <Compile Include="Monitoring\TraeInstances.cs" />
     <Compile Include="UI\Manage.cs" />
+    <Compile Include="UI\Appearance.cs" />
+    <Compile Include="UI\Board.cs" />
+    <Compile Include="UI\Preferences.cs" />
+    <Compile Include="UI\Preview.cs" />
     <Compile Include="UI\Views.cs" />
     <Compile Include="Windows\Desktop.cs" />
+    <Compile Include="Windows\Glass.cs" />
     <Compile Include="Windows\LocalViews.cs" />
     <Compile Include="Windows\Navigation.cs" />
     <None Include="Resources\icon.ico" />
