@@ -37,6 +37,7 @@ partial class Host {
                 h.results=new ResultBook(null);
                 h.Start();h.clock.Stop();h.enabledGeneration++;
                 h.RunTest();
+                await h.TestManualDetection();
                 await h.RunForegroundTest();
             }catch(Exception ex){outcome=2;h.log.AppendLine(ex.ToString());}
             finally{h.Dispose();a.Shutdown();}
@@ -45,8 +46,9 @@ partial class Host {
         Console.WriteLine(h.log.ToString());return outcome;
     }
     static Snapshot Fake(Stage stage){
-        var s=new Snapshot();foreach(string a in Util.Names)s.Notices[a]="正常";
-        for(int i=0;i<12;i++)s.Items.Add(new Item(Util.Names[i%4],i.ToString()){State=i==0?stage:Stage.Done,Title="示例 "+i,At=DateTime.UtcNow.AddSeconds(-i*25)});
+        var examples=new[]{"Codex","TRAE","DSH","WorkBuddy"};
+        var s=new Snapshot();foreach(string a in examples)s.Notices[a]="正常";
+        for(int i=0;i<12;i++)s.Items.Add(new Item(examples[i%examples.Length],i.ToString()){State=i==0?stage:Stage.Done,Title="示例 "+i,At=DateTime.UtcNow.AddSeconds(-i*25)});
         return s;
     }
     static ToggleButton FindPin(DependencyObject root){
@@ -223,34 +225,87 @@ partial class Host {
         new ResultBook(storePath).Apply(newer,false);Verify(newer.PendingResult,"offline completion recovered");
         var stopped=new Item("DSH","interrupted"){State=Stage.Stopped,At=DateTime.UtcNow,NativeUnread=true};
         book.Apply(stopped,true);Verify(!stopped.PendingResult,"stopped excluded");
-        detected=Agents.New.ToArray();
-        Verify(PendingTools.Length==5 && Sources.Length==4 && Agents.New.All(Excluded.Contains),"opt in required before monitoring");
-        opts.Mini=false;DrawPill();pill.UpdateLayout();
-        invitePending=true;TryInvite();
-        Verify(Quiet && !alert.IsVisible && invitePending,"discovery respects quiet mode");
-        opts.QuietUntil=0;
-        ShowAlert("示例","确认选项","wait",V.Gold,"test-task");
-        TryInvite();
-        Verify(alert.IsVisible && toastKey=="test-task" && invitePending,"task alerts precede discovery");
-        alert.Hide();TryInvite();alert.UpdateLayout();
-        Verify(!invitePending && toastKey=="" && alert.IsVisible,"discovery resumes after task alert");
-        Verify(alert.IsVisible && !alert.IsActive && alert.ActualHeight>70,"non-activating discovery invitation");
-        Reveal();managing=true;DrawPanel();panel.UpdateLayout();
+    }
+    static T FindControl<T>(DependencyObject parent,string key) where T:FrameworkElement{
+        var current=parent as T;
+        if(current!=null && (current.Name==key || Equals(current.Tag,key)))return current;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){
+            var child=FindControl<T>(VisualTreeHelper.GetChild(parent,i),key);
+            if(child!=null)return child;
+        }
+        return null;
+    }
+    async System.Threading.Tasks.Task ClickDetect(){
+        panel.UpdateLayout();
+        var button=FindControl<Button>(panel,"DetectTools");
+        if(button==null || !button.IsEnabled)throw new Exception("Missing detection button");
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        for(int i=0;i<100 && discovering;i++)await System.Threading.Tasks.Task.Delay(20);
+        if(discovering)throw new Exception("Detection timed out");
+        panel.UpdateLayout();
+    }
+    void SelectTool(string name){
+        var check=FindControl<CheckBox>(panel,name);
+        if(check==null || check.ActualWidth<200)throw new Exception("Missing tool choice: "+name);
+        ((IToggleProvider)new CheckBoxAutomationPeer(check)).Toggle();
+    }
+    async System.Threading.Tasks.Task TestManualDetection(){
+        int calls=0;
+        string[] sample={"TRAE",Agents.Claude,"DSH"};
+        detector=()=>{calls++;return sample;};
+        data=new Snapshot();opts.Mini=false;opts.QuietUntil=0;
+        Reveal();panel.UpdateLayout();
+        Verify(Sources.Length==0 && board.Tools.Length==0 && Agents.All.All(probe.Disabled.Contains) &&
+            FindControl<Button>(panel,"DetectTools")!=null,"fresh profile has no monitoring and offers detection");
+        Manage();panel.UpdateLayout();
+        Verify(calls==0 && detected==null && !alert.IsVisible && FindControl<Button>(panel,"AddTools")==null,"opening manager does not detect");
+        BackToTasks();
+        await ClickDetect();
+        Verify(managing && calls==1 && Candidates.Length==3 && selected.Count==0 && Sources.Length==0 &&
+            !FindControl<Button>(panel,"AddTools").IsEnabled && FindControl<CheckBox>(panel,"Codex")==null,"only detected tools shown and none prechecked");
+        SelectTool("TRAE");
+        Verify(selected.Contains("TRAE") && Sources.Length==0 && probe.Disabled.Contains("TRAE"),"checking alone does not monitor");
+        BackToTasks();Manage();panel.UpdateLayout();
+        Verify(calls==1 && detected==null && selected.Count==0 && Sources.Length==0,"back discards unconfirmed choices");
+        await ClickDetect();
+        SelectTool("TRAE");SelectTool(Agents.Claude);SelectTool("DSH");SelectTool("DSH");
+        Refresh();panel.UpdateLayout();
+        Verify(FindControl<CheckBox>(panel,"TRAE").IsChecked==true && selected.Count==2,"refresh preserves only staged selection");
+        var add=FindControl<Button>(panel,"AddTools");
+        Verify(add.IsEnabled && add.ActualHeight>24,"confirmation enabled after selection");
+        add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));panel.UpdateLayout();
+        Verify(Sources.SequenceEqual(new[]{"TRAE",Agents.Claude}) && probe.Disabled.Contains("DSH") &&
+            !probe.Disabled.Contains("TRAE") && !probe.Disabled.Contains(Agents.Claude),"confirmation enables exactly chosen tools");
+        await ClickDetect();
+        Verify(Candidates.SequenceEqual(new[]{"DSH"}) && !selected.Any(),"recheck omits tools already added");
+        SelectTool("DSH");await ClickDetect();
+        Verify(!selected.Any() && !Sources.Contains("DSH") && !FindControl<Button>(panel,"AddTools").IsEnabled,"recheck discards unconfirmed selection");
+        sample=Sources;await ClickDetect();
+        Verify(!Candidates.Any() && FindControl<Button>(panel,"AddTools")==null && Sources.Length==2,"no duplicate choices when every match is added");
+        ToggleSource("TRAE");
+        var saved=Options.Load(opts.TestFile);
+        Verify(saved.Added.SequenceEqual(Sources) && saved.Disabled.SequenceEqual(new[]{"TRAE"}) && probe.Disabled.Contains("TRAE"),"saved choices and pause survive restart");
+        ToggleSource("TRAE");
+        data.Items.Add(new Item("TRAE","test"));data.Windows.Add(new AppWindow{App="TRAE"});
+        RemoveSource("TRAE");RemoveSource(Agents.Claude);
+        Verify(Sources.Length==0 && !data.Items.Any() && !data.Windows.Any() && !Options.Load(opts.TestFile).Added.Any() &&
+            Agents.All.All(probe.Disabled.Contains),"all tools removable, no stale windows or tasks");
+        sample=new string[0];await ClickDetect();
+        Verify(Candidates.Length==0 && Sources.Length==0 && !detectionFailed && FindControl<Button>(panel,"AddTools")==null,"empty result safe to retry");
+        detector=()=>{throw new IOException();};await ClickDetect();
+        Verify(detectionFailed && !Sources.Any() && !Candidates.Any(),"failed detection cannot reuse results");
+        detector=()=>Agents.All;await ClickDetect();
         Verify(panel.ActualHeight<=WorkArea().Height && panel.Top>=WorkArea().Top && panel.Top+panel.ActualHeight<=WorkArea().Bottom+1,"picker fits work area");
-        Decide(new[]{Agents.Claude},true);
-        Verify(PendingTools.Length==4 && Sources.Contains(Agents.Claude) && !probe.Disabled.Contains(Agents.Claude),"enable only selected source");
-        ToggleSource(Agents.Claude);
-        Verify(probe.Disabled.Contains(Agents.Claude) && Sources.Contains(Agents.Claude),"paused sources excluded");
-        ToggleSource(Agents.Claude);Decide(new[]{Agents.Claude},false);
-        Verify(Excluded.Contains(Agents.Claude) && !PendingTools.Contains(Agents.Claude),"removed source not suggested again");
-        Decide(PendingTools,false);
-        Verify(PendingTools.Length==0 && Sources.Length==4,"dismiss pending batch");
-        var saved=Util.Json().Deserialize<Options>(File.ReadAllText(opts.TestFile));
-        Verify(saved.Ignored.Length==5 && saved.Added.Length==0 && saved.Discover,"consent choices persist");
-        Decide(Agents.New,true);BackToTasks();panel.UpdateLayout();
-        Verify(Sources.Length==9 && board.Tools.Length==9 && panel.ActualHeight<WorkArea().Height,"nine sources on task panel");
-        var old=Util.Json().Deserialize<Options>("{\"Disabled\":[],\"Mini\":true}");
-        Verify(old.Added.Length==0 && old.Mini && old.Discover,"upgrade preserves preferences without adding sources");
+        foreach(string agent in Agents.All)SelectTool(agent);
+        AddSelected();BackToTasks();panel.UpdateLayout();
+        Verify(Sources.Length==9 && board.Tools.Length==9 && panel.ActualHeight<WorkArea().Height,"nine tools after explicit selection");
+        var legacy=Path.Combine(TestFolder,"legacy.json");
+        File.WriteAllText(legacy,"{\"Disabled\":[\"Codex\"],\"Mini\":true,\"Discover\":true}");
+        var old=Options.Load(legacy);
+        Verify(old.Added.Length==0 && old.Mini && old.Disabled.Length==0,"upgrade with only implicit defaults stays empty");
+        File.WriteAllText(legacy,"{\"Disabled\":[\"Codex\",\"Cursor\"],\"Added\":[\"Cursor\",\"Cursor\",\"unknown\"],\"Discover\":true,\"Ignored\":[\"Claude Code\"],\"Pinned\":true}");
+        old=Options.Load(legacy);
+        Verify(old.Added.SequenceEqual(new[]{"Cursor"}) && old.Disabled.SequenceEqual(old.Added) && old.Pinned,"upgrade preserves only explicit choices and settings");
     }
 }
 }

@@ -8,15 +8,16 @@ using System.Diagnostics;
 namespace TaskLight {
 static class Agents {
     public const string Gravity="Antigravity",Raccoon="小浣熊",Claude="Claude Code",Cursor="Cursor",Gemini="Gemini CLI";
-    public static readonly string[] New={Gravity,Raccoon,Claude,Cursor,Gemini};
-    public static readonly string[] All=Util.Names.Concat(New).ToArray();
+    public static readonly string[] All={"Codex","TRAE","DSH","WorkBuddy",Gravity,Raccoon,Claude,Cursor,Gemini};
     public static readonly string[] Details={"线程索引与会话事件","本地会话状态与确认事件","压缩会话与审批事件","本地会话状态表","会话摘要与运行状态","本地聊天索引和 Agent 运行日志","项目会话和交互请求","会话索引和轮次记录","本机 CLI 聊天记录"};
     public static string Info(string name){int i=Array.IndexOf(All,name);return i<0?"本地状态上报":Details[i];}
     static bool Shortcut(params string[] names){
+#if !FIXTURES
         foreach(var loc in new[]{Environment.SpecialFolder.CommonPrograms,Environment.SpecialFolder.Programs,Environment.SpecialFolder.DesktopDirectory}){
             string dir=Environment.GetFolderPath(loc);if(string.IsNullOrEmpty(dir))continue;
             foreach(var name in names)if(File.Exists(Path.Combine(dir,name+".lnk"))||File.Exists(Path.Combine(dir,name,name+".lnk")))return true;
         }
+#endif
         return false;
     }
     public static string Dir(string variable,string fallback){
@@ -41,8 +42,24 @@ static class Agents {
     public static string[] Detect(){
         var result=new List<string>();
         var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+#if FIXTURES
+        string programs=Path.Combine(Util.Home,"Programs");
+#else
         foreach(var p in Process.GetProcesses())using(p){try{names.Add(p.ProcessName);}catch{}}
         string programs=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs");
+#endif
+        if(names.Contains("Codex") || File.Exists(Path.Combine(Util.Home,@".codex\state_5.sqlite")) ||
+           Directory.Exists(Path.Combine(Util.Home,@".codex\sessions")) || File.Exists(Path.Combine(Util.Roam,@"npm\codex.cmd")) ||
+           File.Exists(Path.Combine(programs,@"Codex\Codex.exe")) || Shortcut("Codex"))result.Add("Codex");
+        if(TraeInstances.DefaultNames.Any(n=>names.Contains(n) || Directory.Exists(Path.Combine(Util.Roam,n,"logs")) ||
+           Directory.Exists(Path.Combine(Util.Roam,n,"User")) || File.Exists(Path.Combine(programs,n,n+".exe"))) ||
+           Shortcut(TraeInstances.DefaultNames))result.Add("TRAE");
+        if(names.Contains("DeepSeek Harness") || names.Contains("dsh") || names.Contains("dsh-desktop") ||
+           Directory.Exists(Path.Combine(Util.Home,@".dsh\sessions")) || Directory.Exists(Path.Combine(Util.Roam,@"@deepseek-ai\dsh-desktop")) ||
+           Shortcut("DeepSeek Harness","DSH"))result.Add("DSH");
+        if(names.Contains("WorkBuddy") || names.Contains("workbuddyai-app") || names.Contains("workbuddy-app") || names.Contains("WorkBuddy AI") ||
+           File.Exists(Path.Combine(Util.Home,@".workbuddy-ai\workbuddy.db")) || Directory.Exists(Path.Combine(Util.Roam,"WorkBuddy AI")) ||
+           Shortcut("WorkBuddy","WorkBuddy AI"))result.Add("WorkBuddy");
         if(names.Contains("Antigravity") || GravityHomes.Any(g=>Directory.Exists(Path.Combine(g,"conversations")) || File.Exists(Path.Combine(g,"conversation_summaries.db"))) ||
            File.Exists(Path.Combine(programs,@"antigravity\Antigravity.exe")) || Shortcut("Antigravity"))result.Add(Gravity);
         if(names.Contains("商汤小浣熊")||names.Contains("office-raccoon")||File.Exists(RaccoonDb)||File.Exists(RaccoonLog)||Directory.Exists(Path.Combine(RaccoonHome,"agent"))||Shortcut("商汤小浣熊","办公小浣熊"))result.Add(Raccoon);
@@ -52,8 +69,8 @@ static class Agents {
         if(names.Contains("gemini") || File.Exists(Path.Combine(Util.Roam,@"npm\gemini.cmd")) || (Directory.Exists(GeminiHome) && File.Exists(Path.Combine(Util.Home,@".gemini\projects.json"))))result.Add(Gemini);
         return result.ToArray();
     }
-    public static string[] Monitored(string[] additions){return Util.Names.Concat(New.Where(additions.Contains)).ToArray();}
-    public static string[] Excluded(string[] additions,string[] disabled){return disabled.Concat(New.Except(additions)).Distinct().ToArray();}
+    public static string[] Monitored(string[] additions){return All.Intersect(additions??new string[0]).ToArray();}
+    public static string[] Excluded(string[] additions,string[] disabled){return All.Except(Monitored(additions).Except(disabled??new string[0])).ToArray();}
 }
 static class AgentEvents {
     static IEnumerable<Dictionary<string,object>> Parts(object v){

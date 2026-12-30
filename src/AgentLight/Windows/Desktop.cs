@@ -51,8 +51,9 @@ static class Desktop {
         }
     }
     public static List<AppWindow> Windows(string[] excluded=null){
-        var skip=excluded??Agents.New;
+        var skip=excluded??Agents.All;
         List<AppWindow> apps=new List<AppWindow>();
+        if(Agents.All.All(skip.Contains))return apps;
         Dictionary<int,string> kinds=new Dictionary<int,string>();
         foreach(var proc in Process.GetProcesses())using(proc){
             try{string app=Map(proc.ProcessName);if(app!=null)kinds[proc.Id]=app;}catch{}
@@ -149,7 +150,7 @@ static class Desktop {
 class Probe {
     volatile List<AppWindow> found=new List<AppWindow>();
     public volatile bool Enabled=true,Quit=false;
-    public volatile string[] Disabled=Agents.New;
+    public volatile string[] Disabled=Agents.All;
     public List<AppWindow> Latest(){return Enabled?found:new List<AppWindow>();}
     public void Start(){
         new Thread(()=>{

@@ -7,6 +7,9 @@ ms=int(now.timestamp()*1000)
 def write(p,s):
     p=root/p;p.parent.mkdir(exist_ok=True,parents=True);p.write_text(s,encoding="utf-8")
 def events(p,*rows):write(p,''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in rows))
+# Installation markers without any session content.
+(root/'.codex'/'sessions').mkdir(parents=True,exist_ok=True)
+(root/'Roaming'/'WorkBuddy AI').mkdir(parents=True,exist_ok=True)
 def sql(p,commands,rows):
     p=root/p;p.parent.mkdir(exist_ok=True,parents=True)
     if p.exists():raise RuntimeError("Use a new test destination for each run")

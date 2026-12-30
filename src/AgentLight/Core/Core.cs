@@ -62,7 +62,6 @@ static class Util {
     public static readonly string Roam=Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
     public static readonly string Settings=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TaskLight");
 #endif
-    public static readonly string[] Names={"Codex","TRAE","DSH","WorkBuddy"};
     public static DateTime Epoch=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
     public static DateTime Date(string v){
         long n; DateTime t;

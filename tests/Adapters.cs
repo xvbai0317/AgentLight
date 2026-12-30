@@ -68,13 +68,21 @@ class AdapterChecks {
     }
     static int Main(){
         try{
-            Assert(Agents.New.All(Agents.Detect().Contains),"all five discoverable");
-            var unconfirmed=new Reader(Util.Names).Scan();
-            Assert(!unconfirmed.Items.Any() && Agents.New.All(agent=>!unconfirmed.Notices.ContainsKey(agent)),"discovery does not monitor before consent");
-            var single=new Reader(Util.Names,new[]{Agents.Claude}).Scan();
+            var initial=new Reader().Scan();
+            Assert(!initial.Items.Any() && !initial.Notices.Any() && !initial.Windows.Any(),"empty profile skips every adapter and window");
+            var found=Agents.Detect();
+            Assert(found.Length==9 && Agents.All.All(found.Contains),"manual detection finds all nine fixture tools");
+            var unconfirmed=new Reader().Scan();
+            Assert(!unconfirmed.Items.Any() && !unconfirmed.Notices.Any() && !unconfirmed.Windows.Any(),"detection alone never enables monitoring");
+            foreach(var name in found){
+                var only=new Reader(added:new[]{name}).Scan();
+                Assert(only.Notices.Keys.SequenceEqual(new[]{name}) && only.Items.All(i=>i.App==name) && only.Windows.All(w=>w.App==name),name+" isolated");
+            }
+            var single=new Reader(added:new[]{Agents.Claude}).Scan();
             Assert(single.Items.Count==1 && single.Items[0].App==Agents.Claude,"only selected agent");
-            var read=new Reader(Util.Names,Agents.New);var s=read.Scan();
-            foreach(var a in Agents.New)Console.WriteLine(a+" "+s.Notices[a]+" count="+s.Items.Count(i=>i.App==a));
+            var samples=new[]{Agents.Claude,Agents.Cursor,Agents.Raccoon,Agents.Gemini,Agents.Gravity};
+            var read=new Reader(added:samples);var s=read.Scan();
+            foreach(var a in samples)Console.WriteLine(a+" "+s.Notices[a]+" count="+s.Items.Count(i=>i.App==a));
             Assert(s.Items.Count==8,"merged session counts, no subagents");
             var c=One(s,Agents.Claude);
             Assert(c.State==Stage.Waiting && c.Question=="请选择测试目录","Claude structured question");
@@ -104,7 +112,7 @@ class AdapterChecks {
             Assert(One(s,Agents.Claude).State==Stage.Done,"Claude done");
             Assert(One(s,Agents.Raccoon).State==Stage.Done,"Raccoon done");
             Assert(One(s,Agents.Cursor).State==Stage.Error,"Cursor error");
-            var paused=new Reader(Util.Names.Concat(new[]{Agents.Cursor}).ToArray(),Agents.New).Scan();
+            var paused=new Reader(new[]{Agents.Cursor},samples).Scan();
             Assert(!paused.Items.Any(x=>x.App==Agents.Cursor) && paused.Notices[Agents.Cursor]=="已暂停","pause gates adapter");
             TestDshVisits();
             TestLocalViews();

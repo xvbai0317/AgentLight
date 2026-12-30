@@ -90,6 +90,20 @@ static class V {
         var b=Box(Glyph(icon,active?Gold:Muted,17),active?"#3F3426":"Transparent",9);b.Width=30;b.Height=30;
         return Click(b,action,tip);
     }
+    public static Button ActionButton(string name,string label,Action action,bool primary=true){
+        string fill=primary?Mint:"#203635";
+        var face=Box(Text(label,12.5,primary?"#0D322E":Mint,true),fill,9,16,8);
+        var button=new Button{
+            Name=name,Content=face,Cursor=Cursors.Hand,
+            Template=new ControlTemplate(typeof(Button)){VisualTree=new FrameworkElementFactory(typeof(ContentPresenter))}
+        };
+        System.Windows.Automation.AutomationProperties.SetName(button,label);
+        button.Click+=(s,e)=>{if(action!=null)action();};
+        button.MouseEnter+=(s,e)=>face.Background=B(primary?"#96F1D9":"#28514D");
+        button.MouseLeave+=(s,e)=>face.Background=B(fill);
+        button.IsEnabledChanged+=(s,e)=>button.Opacity=button.IsEnabled?1:.4;
+        return button;
+    }
     public static ToggleButton PinButton(bool pinned,Action<bool> changed){
         var button=new ToggleButton{
             Name="PinPanel",Width=30,Height=30,Cursor=Cursors.Hand,IsChecked=pinned,
@@ -193,9 +207,8 @@ class Board {
     public bool Privacy,Quiet,Pinned;
     public Action<bool> PinChanged;
     public HashSet<string> Unseen=new HashSet<string>();
-    public Action Close,ToggleQuiet,Menu,Acknowledge,Manage;
-    public int NewCount=0;
-    public string[] Tools=Util.Names;
+    public Action Close,ToggleQuiet,Menu,Acknowledge,Manage,Detect;
+    public string[] Tools=new string[0];
     public Action<int> Select;
     public Action<Item> Jump,More,ReadOne;
     public Action<string> Source;
@@ -232,7 +245,13 @@ class Board {
             row.MouseRightButtonUp+=(sender,e)=>{e.Handled=true;if(More!=null)More(chosen);};
             list.Children.Add(row);
         }
-        if(!shown.Any()){
+        if(Tools.Length==0 && s.Items.Count==0){
+            var intro=V.Col(V.Text("还没有添加工具",15,V.Ink,true),
+                V.Text("检测本机工具，勾选并添加后开始监测",12,V.Muted).Margin(0,5,0,15),
+                V.ActionButton("DetectTools","检测工具",Detect));
+            foreach(FrameworkElement e in intro.Children)e.HorizontalAlignment=HorizontalAlignment.Center;
+            list.Children.Add(V.Box(intro,"#1D2630",11,0,22));
+        }else if(!shown.Any()){
             var empty=V.Col(V.Glyph("done",V.Mint,28),V.Text(Filter==0?"目前没有需要处理的任务":Filter==1?"当前没有执行中的任务":Filter==2?"没有待查看的结果":Filter==3?"暂无已读的结束记录":"等待新的任务信号",14,V.Ink,true).Margin(0,9),V.Text(Filter==2?"新完成的未读任务会显示在这里":"点击下方工具，查看接入状态",12,V.Muted).Margin(0,5));
             empty.HorizontalAlignment=HorizontalAlignment.Center;
             foreach(FrameworkElement e in empty.Children)e.HorizontalAlignment=HorizontalAlignment.Center;
@@ -267,11 +286,6 @@ class Board {
         sources.Children.Add(manage);
         var separator=new Border{Height=1,Background=V.B("#2B3643")}.Margin(3,6,3,6);
         var stack=V.Col(hdr,tabs,bar,scrollFrame,separator,sources).Margin(14,15,14,9);
-        if(NewCount>0){
-            var banner=V.Split(V.Dot(V.Mint,6).Margin(0,0,8),V.Text("发现 "+NewCount+" 个新工具，要添加监测吗？",12,V.Ink,true),V.H(V.Text("选择",12,V.Mint,true),V.Glyph("next",V.Mint,13).Margin(3)));
-            var link=V.Click(V.Box(banner,"#1D3537",9,11,9),()=>{if(Manage!=null)Manage();},"查看检测结果，再决定添加哪些工具","#264347");
-            stack.Children.Insert(2,link.Margin(0,9));
-        }
         return V.Shell(stack,21);
     }
 }

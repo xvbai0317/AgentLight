@@ -20,23 +20,23 @@ using Application=System.Windows.Application;
 
 [assembly: AssemblyTitle("任务灯")]
 [assembly: AssemblyProduct("任务灯 · TaskLight")]
-[assembly: AssemblyVersion("1.4.3.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 
 namespace TaskLight {
 class Options {
     internal string TestFile=null;
     public double Left=-10000,Top=-10000;
     public bool Mini=false,Private=false,Buttons=true,HideFull=true,Hotkey=false,Pinned=false;
-    public string[] Disabled=new string[0],Added=new string[0],Ignored=new string[0];
-    public bool Discover=true;
+    public string[] Disabled=new string[0],Added=new string[0];
     public long QuietUntil;
     public static string FileName {get{return Path.Combine(Util.Settings,"preferences.json");}}
-    public static Options Load(){
+    public static Options Load(string path=null){
         try{
-            var o=Util.Json().Deserialize<Options>(File.ReadAllText(FileName));
-            if(o==null || o.Disabled==null || double.IsNaN(o.Left) || double.IsNaN(o.Top))return new Options();
-            o.Added=Agents.New.Intersect(o.Added??new string[0]).ToArray();
-            o.Ignored=Agents.New.Intersect(o.Ignored??new string[0]).ToArray();
+            var o=Util.Json().Deserialize<Options>(File.ReadAllText(path??FileName));
+            if(o==null || double.IsNaN(o.Left) || double.IsNaN(o.Top))return new Options();
+            // In older profiles only Added records an explicit choice. Never infer consent from defaults.
+            o.Added=Agents.Monitored(o.Added);
+            o.Disabled=o.Added.Intersect(o.Disabled??new string[0]).ToArray();
             return o;
         }catch{return new Options();}
     }
@@ -84,13 +84,13 @@ class Program {
     static void Preview(string folder){
         Directory.CreateDirectory(folder);
         var snap=new Snapshot();
-        foreach(string app in Util.Names)snap.Notices[app]="正常";
         var now=DateTime.UtcNow;
         snap.Items.Add(new Item("TRAE","1"){State=Stage.Waiting,At=now.AddMinutes(-2),Title="首页改版 · 选择导航方案",Question="移动端使用底部导航还是侧边栏？",Hint="需要回复"});
-        snap.Items.Add(new Item("DSH","2"){State=Stage.Done,At=now.AddMinutes(-4),Title="整理本周会议摘要",PendingResult=true});
-        snap.Items.Add(new Item("Codex","3"){State=Stage.Running,At=now.AddSeconds(-15),Title="修复导出文件的中文编码"});
-        snap.Items.Add(new Item("WorkBuddy","4"){State=Stage.Done,At=now.AddMinutes(-7),Title="核对采购清单与报价单"});
-        var b=new Board{MaxList=390,Pinned=true};b.Unseen.Add("DSH/2");
+        snap.Items.Add(new Item(Agents.Cursor,"2"){State=Stage.Done,At=now.AddMinutes(-4),Title="整理本周会议摘要",PendingResult=true});
+        snap.Items.Add(new Item(Agents.Claude,"3"){State=Stage.Running,At=now.AddSeconds(-15),Title="修复导出文件的中文编码"});
+        snap.Items.Add(new Item("TRAE","4"){State=Stage.Done,At=now.AddMinutes(-7),Title="核对采购清单与报价单"});
+        foreach(var item in snap.Items)snap.Notices[item.App]="正常";
+        var b=new Board{MaxList=390,Pinned=true,Tools=snap.Notices.Keys.ToArray()};b.Unseen.Add(snap.Items[1].Key);
         var card=b.Create(snap);
         var bg=new Grid{Background=new LinearGradientBrush(V.B("#354756").Color,V.B("#17222E").Color,55)};
         var pill=V.Pill(snap,true,false,true,false,false);pill.Width=192;pill.HorizontalAlignment=HorizontalAlignment.Right;
@@ -102,7 +102,11 @@ class Program {
         var picker=demo.PreviewManager();
         picker.Width=376;picker.HorizontalAlignment=HorizontalAlignment.Center;picker.VerticalAlignment=VerticalAlignment.Center;
         var backdrop=new Grid{Background=bg.Background};backdrop.Children.Add(picker);
-        V.Save(backdrop,Path.Combine(folder,"tools.png"),416,730);
+        V.Save(backdrop,Path.Combine(folder,"tools.png"),416,600);
+        var welcome=new Board().Create(new Snapshot());
+        welcome.Width=376;welcome.VerticalAlignment=VerticalAlignment.Center;
+        var initial=new Grid{Background=bg.Background};initial.Children.Add(welcome);
+        V.Save(initial,Path.Combine(folder,"welcome.png"),416,380);
         V.Save(V.Brand(64),Path.Combine(folder,"mark.png"),64,64,1);
     }
 }
@@ -170,7 +174,7 @@ partial class Host {
             pill.ReleaseMouseCapture();
             if(drag){Clamp(true);drag=false;Refresh();}else Toggle();
         };
-        board.Manage=Manage;board.Jump=Jump;board.More=RowMenu;board.ReadOne=row=>SetRead(row);board.Source=Connections;board.ToggleQuiet=ToggleQuiet;
+        board.Manage=Manage;board.Detect=Detect;board.Jump=Jump;board.More=RowMenu;board.ReadOne=row=>SetRead(row);board.Source=Connections;board.ToggleQuiet=ToggleQuiet;
         board.Close=Close;board.Menu=()=>Settings();board.Acknowledge=ReadAll;board.PinChanged=SetPinned;
         board.Select=id=>{board.Scroll=0;board.Filter=id;DrawPanel();};
         hwnd=new WindowInteropHelper(pill).EnsureHandle();
@@ -244,8 +248,6 @@ partial class Host {
         SetFullScreen(opts.HideFull && now>overrideUntil && Desktop.Full(hwnd));
         if(!Quiet && opts.QuietUntil!=0){opts.QuietUntil=0;opts.Save();Refresh();}
         if(Opened && now>nextAge && !MenuVisible){nextAge=now.AddSeconds(25);DrawPanel();}
-        if(!first && now>=detectAfter && opts.Discover)Detect();
-        TryInvite();
         WatchForeground(now);
         if(now>=nextScan && !scanning){
             scanning=true;nextScan=now.AddSeconds(3);
@@ -305,8 +307,8 @@ partial class Host {
         if(detailed){
             board.Privacy=opts.Private;board.Quiet=Quiet;board.Pinned=opts.Pinned;
             double ver=Math.Max(roomAbove,roomBelow);
-            board.Tools=Sources;board.NewCount=opts.Discover?PendingTools.Length:0;
-            board.MaxList=Math.Min(389,Math.Max(130,(ver<430?a.Height:ver)-222-(Sources.Length>4?36:0)-(board.NewCount>0?43:0)));
+            board.Tools=Sources;
+            board.MaxList=Math.Min(389,Math.Max(130,(ver<430?a.Height:ver)-222-(Sources.Length>4?36:0)));
             w.Content=managing?Manager():board.Create(data);
         }
         var el=(FrameworkElement)w.Content;el.Measure(new Size(w.Width,Double.PositiveInfinity));double h=el.DesiredSize.Height;
@@ -328,7 +330,7 @@ partial class Host {
         alert.Content=view;Place(alert,false);toastEnd=DateTime.UtcNow.AddSeconds(5);alert.Show();
     }
     public void Reveal(){
-        managing=false;invitePending=false;resumePanel=false;
+        EndManagement();resumePanel=false;
         hidden=false;full=false;overrideUntil=DateTime.UtcNow.AddSeconds(3);
         if(!pill.IsVisible)pill.Show();
         Clamp(false);alert.Hide();
@@ -336,7 +338,7 @@ partial class Host {
         DrawPanel();panel.Show();panel.Activate();panel.Focus();DrawPill();nextAge=DateTime.UtcNow.AddSeconds(25);
     }
     void Toggle(){if(Opened)Close();else Reveal();}
-    void Close(){resumePanel=false;managing=false;if(panel!=null && panel.IsVisible)panel.Hide();if(tray!=null && !disposed)DrawPill();}
+    void Close(){resumePanel=false;EndManagement();if(panel!=null && panel.IsVisible)panel.Hide();if(tray!=null && !disposed)DrawPill();}
     void ToggleQuiet(){opts.QuietUntil=Quiet?0:DateTime.UtcNow.AddMinutes(30).Ticks;opts.Save();alert.Hide();Refresh();}
     int jumpNumber;
     readonly LocalViews localViews=new LocalViews();
@@ -485,7 +487,7 @@ partial class Host {
         m.Items.Add(new Separator());
         bool paused=opts.Disabled.Contains(name);
         Add(m,paused?"恢复监测":"暂停监测此工具",()=>ToggleSource(name));
-        if(Agents.New.Contains(name))Add(m,"从监测列表移除",()=>Decide(new[]{name},false));
+        Add(m,"从监测列表移除",()=>RemoveSource(name));
         OpenMenu(m);
     }
     void Settings(bool fromTray=false){
@@ -493,7 +495,7 @@ partial class Host {
         if(receiptError)Add(m,"未读记录暂时无法保存",null);
         if(fromTray)Add(m,"打开任务面板",Reveal);
         Add(m,"管理工具 · "+Sources.Length+" 个已接入",Manage);
-        Add(m,"自动检测新工具",ToggleDiscovery,opts.Discover);
+        Add(m,"检测工具",Detect);
         m.Items.Add(new Separator());
         Add(m,Quiet?"恢复提醒":"安静 30 分钟",ToggleQuiet,Quiet);
         Add(m,"仅显示优先状态",()=>{double old=PillWidth;opts.Mini=!opts.Mini;pill.Left+=old-PillWidth;Refresh();Clamp(true);},opts.Mini);

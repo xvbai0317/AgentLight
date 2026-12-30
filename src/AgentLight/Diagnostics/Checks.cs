@@ -74,8 +74,9 @@ static class Checks {
         Verify(Desktop.HasDecision(new[]{"仅允许一次"}) && Desktop.HasDecision(new[]{"Allow","Deny"}) && !Desktop.HasDecision(new[]{"允许","取消"}) && !Desktop.HasDecision(new[]{"发送","运行"}),"button pairs");
         Verify(Util.Question("{\"questions\":[{\"title\":\"回归\"}]}")=="回归","structured questions");
         output.AppendLine("PASS "+n+" checks");
-        output.AppendLine("Detected (not activated): "+String.Join(", ",Agents.Detect()));
-        var sw=Stopwatch.StartNew();Reader reader=new Reader();Snapshot s=reader.Scan();
+        var settings=Options.Load();
+        output.AppendLine("Configured: "+String.Join(", ",settings.Added));
+        var sw=Stopwatch.StartNew();Reader reader=new Reader(settings.Disabled,settings.Added);Snapshot s=reader.Scan();
         output.AppendLine("Initial read "+sw.ElapsedMilliseconds+" ms. TRAE additional profiles "+s.TraeProfiles);
         var views=new LocalViews();
         foreach(var window in s.Windows){
@@ -86,7 +87,7 @@ static class Checks {
                     (selected==null?"-":selected.At.ToLocalTime().ToString("MM-dd HH:mm:ss"))+" foreground="+Desktop.Focused(window));
             }catch(Exception ex){output.AppendLine("Local view "+window.App+" check skipped "+ex.GetType().Name);}
         }
-        foreach(var a in Util.Names){
+        foreach(var a in settings.Added){
             var item=s.Items.Where(i=>i.App==a).ToList();
             if(a=="DSH")output.AppendLine("DSH matched post-completion views="+item.Count(i=>i.State==Stage.Done && i.NativeUnread==false));
             output.AppendLine(a+" "+s.Notices[a]+" windows="+s.Windows.Count(w=>w.App==a)+" "+string.Join(", ",item.GroupBy(i=>i.State).Select(g=>g.Key+"="+g.Count()))+" titled="+item.Count(i=>i.Title.Length>0));
